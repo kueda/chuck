@@ -15,7 +15,7 @@ log = { workspace = true }
 oauth2 = "4.4"
 open = "5.0"
 rand = "0.8"
-reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"

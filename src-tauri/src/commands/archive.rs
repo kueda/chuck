@@ -119,6 +119,7 @@ pub async fn open_archive(
     use std::sync::mpsc;
 
     let base_dir = get_archives_dir(app.clone())?;
+    let path = crate::content_resolver::resolve_path(&app, path);
     let path_clone = path.clone();
 
     // Emit initial importing status
@@ -245,6 +246,7 @@ fn update_export_menu(app: &tauri::AppHandle, info: &ArchiveInfo) {
 
 fn set_archive_window_title(window: &tauri::WebviewWindow, info: &ArchiveInfo) {
     let title = format!("{} \u{2013} {} occurrences", info.name, info.core_count);
+    #[cfg(desktop)]
     if let Err(e) = window.set_title(&title) {
         log::warn!("Failed to set window title: {e}");
     }

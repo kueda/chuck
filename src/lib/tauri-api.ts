@@ -162,14 +162,14 @@ export async function estimateRegionalSize(
 
 /**
  * Get the base URL for the tiles custom protocol.
- * On Windows, WebView2 requires http://tiles.localhost/ format.
+ * On Windows and Android, WebView requires http://tiles.localhost/ format.
  * On macOS/Linux, use tiles://localhost/ format.
  */
 export function getTileUrlBase(): string {
-  const isWindows =
-    typeof navigator !== 'undefined' &&
-    navigator.userAgent.toLowerCase().includes('windows');
-  return isWindows ? 'http://tiles.localhost' : 'tiles://localhost';
+  const ua =
+    typeof navigator !== 'undefined' ? navigator.userAgent.toLowerCase() : '';
+  const usesHttpScheme = ua.includes('windows') || ua.includes('android');
+  return usesHttpScheme ? 'http://tiles.localhost' : 'tiles://localhost';
 }
 
 /**
@@ -177,10 +177,10 @@ export function getTileUrlBase(): string {
  * Same pattern as getTileUrlBase but for the basemap:// scheme.
  */
 export function getBasemapUrlBase(): string {
-  const isWindows =
-    typeof navigator !== 'undefined' &&
-    navigator.userAgent.toLowerCase().includes('windows');
-  return isWindows ? 'http://basemap.localhost' : 'basemap://localhost';
+  const ua =
+    typeof navigator !== 'undefined' ? navigator.userAgent.toLowerCase() : '';
+  const usesHttpScheme = ua.includes('windows') || ua.includes('android');
+  return usesHttpScheme ? 'http://basemap.localhost' : 'basemap://localhost';
 }
 
 export async function exportCsv(

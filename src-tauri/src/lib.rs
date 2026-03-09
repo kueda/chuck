@@ -1,5 +1,6 @@
 mod basemap;
 mod commands;
+pub mod content_resolver;
 pub mod db;
 pub mod dwca;
 pub mod error;
@@ -11,6 +12,7 @@ use std::sync::Mutex;
 
 use chuck_core::auth::AuthCache;
 use tauri::image::Image;
+#[cfg(desktop)]
 use tauri::menu::{AboutMetadata, Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{Emitter, Manager};
 #[cfg(target_os = "macos")]
@@ -57,6 +59,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(crate::tile_server::init())
         .plugin(crate::basemap::init())
+        .plugin(crate::content_resolver::init())
         .invoke_handler(tauri::generate_handler![
             commands::archive::open_archive,
             commands::archive::get_opened_file,
@@ -105,6 +108,8 @@ pub fn run() {
                 .filter(|arg| arg.to_lowercase().ends_with(".zip"));
             app.manage(OpenedFile(Mutex::new(opened_file)));
 
+            #[cfg(desktop)]
+            {
             let open_item = MenuItemBuilder::with_id("open", "Open...")
                 .accelerator("CmdOrCtrl+O")
                 .build(app)?;
@@ -329,6 +334,7 @@ pub fn run() {
                     }
                 }
             });
+            } // end #[cfg(desktop)]
 
             Ok(())
         })

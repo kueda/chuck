@@ -107,13 +107,19 @@ impl Archive {
         // Remove all other archive directories in the base directory
         remove_other_archives(base_dir, &storage_dir)?;
 
-        // Create a hard link to the original archive for lazy photo extraction
-        // This is instant and doesn't copy data, but keeps the file accessible
-        // even if the user deletes the original
+        // Keep a copy of the original archive for lazy photo extraction.
+        // On desktop, a hard link is instant and avoids duplicating data.
+        // On Android, hard links across SELinux contexts are denied, so we copy.
         let archive_copy_path = storage_dir.join("archive.zip");
+        #[cfg(not(target_os = "android"))]
         std::fs::hard_link(archive_path, &archive_copy_path).map_err(|e| ChuckError::FileOpen {
             path: archive_copy_path.clone(),
             source: e,
+        })?;
+        #[cfg(target_os = "android")]
+        std::fs::copy(archive_path, &archive_copy_path).map_err(|e| ChuckError::FileOpen {
+            path: archive_copy_path.clone(),
+            source: std::io::Error::new(std::io::ErrorKind::Other, e.to_string()),
         })?;
 
         progress_callback("extracting");
