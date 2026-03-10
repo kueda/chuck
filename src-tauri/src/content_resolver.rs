@@ -38,6 +38,10 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                     api.register_android_plugin("net.kueda.chuck", "ContentResolverPlugin")?;
                 _app.manage(ContentResolver(handle));
             }
+            // iOS plugin binding requires the Tauri iOS Swift SDK pod and a Swift plugin
+            // file exporting @_cdecl("init_plugin_content_resolver"). This is only needed
+            // if the file picker returns security-scoped file:// URLs that can't be read
+            // directly. Test without it first before adding the Swift plugin infrastructure.
             #[cfg(not(target_os = "android"))]
             let _ = api;
             Ok(())
@@ -46,6 +50,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 }
 
 /// On Android, copies a content:// URI to a temp file and returns the real path.
+/// On iOS, the file picker returns a file:// URL after copying to the app sandbox
+/// (fileAccessMode: 'copy'); strip the scheme to get the real path.
 /// On other platforms, returns the path unchanged.
 pub fn resolve_path<R: Runtime>(app: &AppHandle<R>, path: String) -> String {
     #[cfg(target_os = "android")]
@@ -59,7 +65,11 @@ pub fn resolve_path<R: Runtime>(app: &AppHandle<R>, path: String) -> String {
             }
         }
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    if let Some(p) = path.strip_prefix("file://") {
+        return p.to_string();
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let _ = app;
     path
 }

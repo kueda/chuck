@@ -163,7 +163,7 @@ export async function estimateRegionalSize(
 /**
  * Get the base URL for the tiles custom protocol.
  * On Windows and Android, WebView requires http://tiles.localhost/ format.
- * On macOS/Linux, use tiles://localhost/ format.
+ * On macOS/Linux/iOS, use tiles://localhost/ format.
  */
 export function getTileUrlBase(): string {
   const ua =

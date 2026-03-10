@@ -392,6 +392,12 @@ async function openArchive() {
     filters: [
       { name: 'DarwinCore Archive or Data Package', extensions: ['zip'] },
     ],
+    // On iOS, a single extension filter triggers the photo picker due to a bug
+    // in Tauri's MIME type lookup. pickerMode: 'document' forces UIDocumentPickerViewController.
+    // fileAccessMode: 'copy' copies the file into the app sandbox, avoiding
+    // security-scoped URL handling.
+    pickerMode: 'document',
+    fileAccessMode: 'copy',
   });
   if (!path) return;
   await openArchiveFromPath(path as string);
