@@ -385,7 +385,9 @@ async function openArchiveFromPath(path: string) {
 
 async function openArchive() {
   const path = await showOpenDialog({
-    filters: [{ name: 'DarwinCore Archive', extensions: ['zip'] }],
+    filters: [
+      { name: 'DarwinCore Archive or Data Package', extensions: ['zip'] },
+    ],
   });
   if (!path) return;
   await openArchiveFromPath(path as string);
@@ -709,12 +711,14 @@ onMount(() => {
                           KML
                         </Menu.ItemText>
                       </Menu.Item>
-                      <Menu.Item value="dwca" title="DarwinCore Archive">
-                        <Menu.ItemText class="flex flex-row gap-1 items-center">
-                          <Package size={16} />
-                          DwC-A
-                        </Menu.ItemText>
-                      </Menu.Item>
+                      {#if archive.format === 'dwca'}
+                        <Menu.Item value="dwca" title="DarwinCore Archive">
+                          <Menu.ItemText class="flex flex-row gap-1 items-center">
+                            <Package size={16} />
+                            DwC-A
+                          </Menu.ItemText>
+                        </Menu.Item>
+                      {/if}
                     </Menu.Content>
                   </Menu.Positioner>
                 </Portal>
@@ -747,7 +751,7 @@ onMount(() => {
   </div>
 {:else}
   <div class="w-full h-screen flex flex-col justify-center items-center p-4 text-center">
-    <p class="w-3/4 mb-5">Chuck is an application for viewing archives of biodiversity occurrences called DarwinCore Archives. Open an existing archive to get started.</p>
+    <p class="w-3/4 mb-5">Chuck is an application for viewing archives of biodiversity occurrences called DarwinCore Archives, and their successor, Darwin Core Data Packages. Open an existing archive to get started.</p>
     <div>
       <button
         type="button"

@@ -11,6 +11,7 @@ import type {
 
 export const mockArchive: ArchiveInfo = {
   name: 'Test Darwin Core Archive',
+  format: 'dwca',
   coreCount: 1000,
   coreIdColumn: 'occurrenceID',
   availableColumns: [
@@ -148,6 +149,7 @@ export const mockSearchResultSmall: SearchResult = {
 // Second archive with different data for testing archive switching
 export const mockArchive2: ArchiveInfo = {
   name: 'Second Test Archive',
+  format: 'dwca',
   coreCount: 500,
   coreIdColumn: 'occurrenceID',
   availableColumns: [
@@ -201,6 +203,7 @@ export const mockSearchResult2: SearchResult = {
 // Large-scale archives for performance testing
 export const mockArchiveLarge: ArchiveInfo = {
   name: 'Large Test Archive - 1M records',
+  format: 'dwca',
   coreCount: 1000000,
   coreIdColumn: 'occurrenceID',
   availableColumns: [
@@ -220,6 +223,7 @@ export const mockSearchResultLarge: SearchResult = {
 
 export const mockArchiveSmall: ArchiveInfo = {
   name: 'Small Test Archive - 1K records',
+  format: 'dwca',
   coreCount: 1000,
   coreIdColumn: 'occurrenceID',
   availableColumns: [
@@ -240,6 +244,7 @@ export const mockSearchResultSmallScale: SearchResult = {
 // Archive with gbifID as core ID column (instead of occurrenceID)
 export const mockArchiveWithGbifID: ArchiveInfo = {
   name: 'GBIF Test Archive',
+  format: 'dwca',
   coreCount: 100,
   coreIdColumn: 'gbifID',
   availableColumns: [

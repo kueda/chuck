@@ -1,6 +1,7 @@
 <script lang="ts">
 import { Switch, Tabs } from '@skeletonlabs/skeleton-svelte';
 import { onMount } from 'svelte';
+import DataPackageDisplay from '$lib/components/DataPackageDisplay.svelte';
 import EMLDisplay from '$lib/components/EMLDisplay.svelte';
 import MetaDisplay from '$lib/components/MetaDisplay.svelte';
 import {
@@ -10,17 +11,20 @@ import {
   getCurrentWindow,
 } from '$lib/tauri-api';
 import type { ArchiveInfo } from '$lib/types/archive';
+import type { DataPackageData } from '$lib/utils/dataPackage';
+import { parseDataPackage } from '$lib/utils/dataPackage';
 import type { EMLData, MetaData } from '$lib/utils/xmlParser';
 import { parseEML, parseMeta, prettify } from '$lib/utils/xmlParser';
 
-type XmlFileType = 'eml' | 'meta' | 'raw';
+type FileType = 'eml' | 'meta' | 'datapackage' | 'raw';
 
-interface ProcessedXmlFile {
+interface ProcessedFile {
   filename: string;
   content: string;
-  type: XmlFileType;
+  type: FileType;
   emlData?: EMLData | null;
   metaData?: MetaData | null;
+  dataPackage?: DataPackageData | null;
 }
 
 let archive = $state<ArchiveInfo>();
@@ -33,7 +37,7 @@ let viewingSource = $state<boolean>(false);
 /**
  * Detect the type of XML based on its root element
  */
-function detectXmlType(content: string): XmlFileType {
+function detectXmlType(content: string): FileType {
   try {
     const parser = new DOMParser();
     const doc = parser.parseFromString(content, 'text/xml');
@@ -63,11 +67,11 @@ function detectXmlType(content: string): XmlFileType {
   }
 }
 
-const processedFiles = $derived<ProcessedXmlFile[]>(
+const processedXmlFiles = $derived<ProcessedFile[]>(
   metadata?.xml_files
     .map((file) => {
       const type = detectXmlType(file.content);
-      const processed: ProcessedXmlFile = {
+      const processed: ProcessedFile = {
         filename: file.filename,
         content: file.content,
         type,
@@ -88,10 +92,25 @@ const processedFiles = $derived<ProcessedXmlFile[]>(
     }) ?? [],
 );
 
+const processedFiles = $derived.by<ProcessedFile[]>(() => {
+  const content = metadata?.data_package;
+  if (!content) return processedXmlFiles;
+  return [
+    ...processedXmlFiles,
+    {
+      filename: 'datapackage.json',
+      content,
+      type: 'datapackage',
+      dataPackage: parseDataPackage(content),
+    },
+  ];
+});
+
 $effect(() => {
   if (processedFiles && processedFiles.length > 0) {
     const emlFilename = processedFiles.find((f) => f.type === 'eml')?.filename;
-    if (emlFilename) activeTab = emlFilename;
+    // Not all archives have EML
+    activeTab = emlFilename ?? processedFiles[0].filename;
   }
 });
 
@@ -129,7 +148,17 @@ onMount(() => {
 function displayType(fileType: string) {
   if (fileType === 'eml') return 'EML';
   if (fileType === 'meta') return 'Metafile';
+  if (fileType === 'datapackage') return 'Data Package';
   return 'Unknown';
+}
+
+function formatSource(file: ProcessedFile) {
+  if (file.type !== 'datapackage') return prettify(file.content);
+  try {
+    return JSON.stringify(JSON.parse(file.content), null, 2);
+  } catch {
+    return file.content;
+  }
 }
 </script>
 
@@ -175,17 +204,19 @@ function displayType(fileType: string) {
       {#each processedFiles as file}
         <Tabs.Content value={file.filename} class="flex-1 overflow-auto">
           {#if viewingSource}
-            <pre class="overflow-auto text-xs">{prettify(file.content)}</pre>
+            <pre class="overflow-auto text-xs">{formatSource(file)}</pre>
           {:else}
             {#if file.type === 'eml' && file.emlData}
               <EMLDisplay data={file.emlData} />
             {:else if file.type === 'meta' && file.metaData}
               <MetaDisplay data={file.metaData} />
+            {:else if file.type === 'datapackage' && file.dataPackage}
+              <DataPackageDisplay data={file.dataPackage} />
             {:else}
               <div class="preset-filled-error-50-950 rounded p-4">
                 Failed to make this pretty. Here's the source anyway.
               </div>
-              <pre class="overflow-auto text-xs">{prettify(file.content)}</pre>
+              <pre class="overflow-auto text-xs">{formatSource(file)}</pre>
             {/if}
           {/if}
         </Tabs.Content>

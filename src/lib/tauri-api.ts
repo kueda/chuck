@@ -368,6 +368,8 @@ export interface XmlFile {
 
 export interface ArchiveMetadata {
   xml_files: XmlFile[];
+  /** Contents of datapackage.json, if this is a Darwin Core Data Package */
+  data_package: string | null;
 }
 
 export async function getArchiveMetadata(): Promise<ArchiveMetadata> {

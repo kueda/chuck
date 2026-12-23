@@ -25,6 +25,11 @@ struct OpenedFile(Mutex<Option<String>>);
 /// means we only pay that cost once instead of on every photo request.
 pub(crate) struct ZipState(pub Mutex<Option<zip::ZipArchive<std::fs::File>>>);
 
+/// The native menu item for exporting a DwC-A, which isn't available for every
+/// kind of archive
+#[cfg(desktop)]
+pub(crate) struct ExportDwcaItem(pub tauri::menu::MenuItem<tauri::Wry>);
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -108,6 +113,7 @@ pub fn run() {
             let export_kml_item = MenuItemBuilder::with_id("export-kml", "KML...").build(app)?;
             let export_dwca_item =
                 MenuItemBuilder::with_id("export-dwca", "DarwinCore Archive...").build(app)?;
+            app.manage(ExportDwcaItem(export_dwca_item.clone()));
             let export_submenu = SubmenuBuilder::new(app, "Export occurrences")
                 .item(&export_csv_item)
                 .item(&export_kml_item)

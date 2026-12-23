@@ -1,7 +1,8 @@
 # Architecture
 
 Chuck is a desktop app for browsing biodiversity data in DarwinCore Archive
-(DwC-A) format and creating DwC-A exports from iNaturalist.
+(DwC-A) or Darwin Core Data Package (DwC-DP) format and creating DwC-A exports
+from iNaturalist.
 
 ## Tech Stack
 - **Frontend:** SvelteKit 2 + Svelte 5 (SPA via adapter-static), Skeleton UI,
@@ -25,7 +26,9 @@ src-tauri/                  # Tauri backend
   src/
     commands/               # Tauri commands: archive.rs, inat_download.rs, inat_auth.rs
     db/database.rs          # DuckDB wrapper
-    dwca/archive.rs         # DwC-A extraction and meta.xml parsing
+    db/data_package.rs      # Flattens DwC-DP tables into DwC-A-like tables
+    dwca/archive.rs         # Archive extraction and meta.xml parsing
+    dwca/data_package.rs    # DwC-DP datapackage.json parsing
     tile_server/            # Custom MVT tile protocol for maps
     search_params.rs        # Search/filter parameter handling
 chuck-core/                 # Shared Rust library
@@ -43,7 +46,8 @@ chuck-cli/                  # CLI tool
 
 ## Data Flow
 1. User opens a .zip DwC-A → Tauri extracts, parses meta.xml, loads CSVs into
-   DuckDB with type coercion (lat/lng→DOUBLE, bools→BOOLEAN)
+   DuckDB with type coercion (lat/lng→DOUBLE, bools→BOOLEAN). For a DwC-DP,
+   parses datapackage.json instead and joins its tables into the same ones
 2. Frontend sends SearchParams → Tauri `search()` → DuckDB SQL → JSON results
 3. Results rendered in Table/Cards/Map/Groups views with virtualized scrolling
 4. Occurrence detail: `get_occurrence()` loads extensions (multimedia, IDs, comments)

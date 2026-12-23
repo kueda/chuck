@@ -16,6 +16,7 @@ export interface SetupMockTauriOptions {
   archive?: ArchiveInfo;
   searchResult?: SearchResult;
   eml?: string;
+  dataPackage?: string;
 }
 
 /**
@@ -38,6 +39,7 @@ export async function setupMockTauri(
       mockArchive2,
       mockSearchResult2,
       eml,
+      options?.dataPackage,
     ),
   );
 }

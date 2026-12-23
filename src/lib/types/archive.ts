@@ -2,6 +2,8 @@ import type { SearchParams } from '$lib/utils/filterCategories';
 
 export interface ArchiveInfo {
   name: string;
+  /** Darwin Core Archive or Darwin Core Data Package */
+  format: 'dwca' | 'dwcdp';
   coreCount: number;
   coreIdColumn: string;
   availableColumns: (keyof SearchParams)[];

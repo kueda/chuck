@@ -1,10 +1,11 @@
 # Chuck
-A desktop application for browsing biodiversity occurrences in [DarwinCore Archives](https://en.wikipedia.org/wiki/Darwin_Core_Archive) (DwC-A), with an added option to create DwC-As from iNaturalist.
+A desktop application for browsing biodiversity occurrences in [DarwinCore Archives](https://en.wikipedia.org/wiki/Darwin_Core_Archive) (DwC-A) and [Darwin Core Data Packages](https://dwc.tdwg.org/dp/) (DwC-DP), with an added option to create DwC-As from iNaturalist.
 
 ## Features
 * view occurrences in DarwinCore Archives with occurrence cores, including tabular, image, and map views
+* view occurrences in Darwin Core Data Packages that have an `occurrence` table
 * filter occurrences by most of the available fields
-* view archive metadata files (eml.xml and metadata.xml)
+* view archive metadata files (eml.xml, metadata.xml, and datapackage.json)
 * create DarwinCore Archives from iNaturalist records, with
   * date filtering
   * user filtering

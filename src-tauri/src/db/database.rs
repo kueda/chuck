@@ -4,7 +4,8 @@ use duckdb::{params, Row};
 use chuck_core::darwin_core::Occurrence;
 
 use crate::error::{ChuckError, Result};
-use crate::dwca::ExtensionInfo;
+use crate::db::data_package;
+use crate::dwca::{DataPackage, ExtensionInfo};
 use crate::search_params::SearchParams;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -17,7 +18,7 @@ pub struct AggregationResult {
 
 // Most DwC attributes are strings, but a few should have different types to
 // enable better queries
-const TYPE_OVERRIDES: [(&str, &str); 11] = [
+pub(super) const TYPE_OVERRIDES: [(&str, &str); 11] = [
     ("decimalLatitude", "DOUBLE"),
     ("decimalLongitude", "DOUBLE"),
     // DarwinCore allows ISO 8601-1:2019 dates *and* datetimes in this field
@@ -142,18 +143,7 @@ impl Database {
             }
         }
 
-        // Drop columns that are entirely null or empty strings
-        Self::drop_empty_columns(&conn, core_id_column)?;
-
-        // Create indices on coordinate columns for fast spatial queries
-        // (Do this after dropping columns in case lat/lng were dropped)
-        let updated_columns = Self::get_column_names(&conn, "occurrences")?;
-        if updated_columns.contains(&"decimalLatitude".to_string()) {
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_lat ON occurrences(decimalLatitude)", [])?;
-        }
-        if updated_columns.contains(&"decimalLongitude".to_string()) {
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_lng ON occurrences(decimalLongitude)", [])?;
-        }
+        Self::finish_occurrences_table(&conn, core_id_column)?;
 
         // Create extension tables
         let extension_tables = Self::create_extension_tables(&conn, extensions)?;
@@ -165,6 +155,67 @@ impl Database {
         conn.execute("CHECKPOINT", [])?;
 
         Ok(Self { conn, core_id_column: core_id_column.to_string(), extension_tables })
+    }
+
+    /// Creates a new database from the tables in a Darwin Core Data Package,
+    /// arranged the same way as tables from a Darwin Core Archive
+    pub(crate) fn create_from_data_package(
+        package: &DataPackage,
+        storage_dir: &Path,
+        db_path: &Path,
+    ) -> Result<Self> {
+        let conn = duckdb::Connection::open(db_path)?;
+        let core_id_column = data_package::create_tables(&conn, package, storage_dir)?;
+        Self::finish_occurrences_table(&conn, &core_id_column)?;
+        let extension_tables = Self::data_package_extension_tables(&conn, &core_id_column)?;
+        // See the comment in create_from_core_files
+        conn.execute("CHECKPOINT", [])?;
+        Ok(Self { conn, core_id_column, extension_tables })
+    }
+
+    /// Opens an existing database made by `create_from_data_package` (read-only mode)
+    pub fn open_data_package(db_path: &Path) -> Result<Self> {
+        let config = duckdb::Config::default()
+            .access_mode(duckdb::AccessMode::ReadOnly)?;
+        let conn = duckdb::Connection::open_with_flags(db_path, config)?;
+        let core_id_column = data_package::core_id_column(&conn)?;
+        let extension_tables = Self::data_package_extension_tables(&conn, &core_id_column)?;
+        Ok(Self { conn, core_id_column, extension_tables })
+    }
+
+    /// Lists the extension tables `create_from_data_package` made
+    fn data_package_extension_tables(
+        conn: &duckdb::Connection,
+        core_id_column: &str,
+    ) -> Result<Vec<(chuck_core::DwcaExtension, String)>> {
+        let mut tables = Vec::new();
+        for extension in [
+            chuck_core::DwcaExtension::SimpleMultimedia,
+            chuck_core::DwcaExtension::Identifications,
+        ] {
+            if !Self::get_column_names(conn, extension.table_name())?.is_empty() {
+                tables.push((extension, core_id_column.to_string()));
+            }
+        }
+        Ok(tables)
+    }
+
+    /// Drops empty columns from the occurrences table and indexes the rest
+    fn finish_occurrences_table(conn: &duckdb::Connection, core_id_column: &str) -> Result<()> {
+        // Drop columns that are entirely null or empty strings
+        Self::drop_empty_columns(conn, core_id_column)?;
+
+        // Create indices on coordinate columns for fast spatial queries
+        // (Do this after dropping columns in case lat/lng were dropped)
+        let updated_columns = Self::get_column_names(conn, "occurrences")?;
+        if updated_columns.contains(&"decimalLatitude".to_string()) {
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_lat ON occurrences(decimalLatitude)", [])?;
+        }
+        if updated_columns.contains(&"decimalLongitude".to_string()) {
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_lng ON occurrences(decimalLongitude)", [])?;
+        }
+
+        Ok(())
     }
 
     /// Helper to get column names for a table
@@ -421,6 +472,10 @@ impl Database {
         Ok(columns)
     }
 
+    pub fn core_id_column(&self) -> &str {
+        &self.core_id_column
+    }
+
     /// Gets a reference to the database connection for use with PhotoCache
     pub fn connection(&self) -> &duckdb::Connection {
         &self.conn
@@ -521,7 +576,7 @@ impl Database {
 
     /// Quotes an identifier for use in SQL queries to handle reserved keywords
     /// like "order", "class", "type", etc.
-    fn quote_identifier(identifier: &str) -> String {
+    pub(super) fn quote_identifier(identifier: &str) -> String {
         format!("\"{identifier}\"")
     }
 

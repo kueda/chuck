@@ -6,7 +6,7 @@ use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 use roxmltree;
 
-use crate::dwca::{parse_delimiter, parse_meta_xml, Archive};
+use crate::dwca::{parse_delimiter, parse_meta_xml, Archive, ArchiveFormat};
 use crate::error::{ChuckError, Result};
 use crate::search_params::SearchParams;
 
@@ -645,6 +645,9 @@ pub(super) fn export_dwca_inner(
     path: String,
 ) -> Result<()> {
     let archive = Archive::current(&archives_dir)?;
+    if archive.format == ArchiveFormat::DwcDp {
+        return Err(ChuckError::DataPackageToDwcaExport);
+    }
 
     // Get IDs of all matching occurrences
     let matching_ids = archive.query_matching_ids(search_params.clone())?;
@@ -1524,5 +1527,34 @@ mod tests {
             lines.len()
         );
         assert!(content.contains("id1"), "should contain identification id1");
+    }
+
+    #[test]
+    fn test_export_refuses_data_package() {
+        let temp = tempfile::tempdir().unwrap();
+        let archives_dir = temp.path().join("archives");
+        let package_path = temp.path().join("package.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&package_path).unwrap());
+        for (name, content) in [
+            (
+                "datapackage.json",
+                r#"{"resources": [{"name": "occurrence", "path": "occurrence.csv"}]}"#,
+            ),
+            ("occurrence.csv", "occurrence_pk,sex\no1,male\n"),
+        ] {
+            zip.start_file(name, zip::write::FileOptions::<()>::default()).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        Archive::open(&package_path, &archives_dir, |_| {}).unwrap();
+
+        let out = temp.path().join("out.zip");
+        let result = export_dwca_inner(
+            archives_dir,
+            SearchParams::default(),
+            out.to_string_lossy().into_owned(),
+        );
+        assert!(matches!(result, Err(ChuckError::DataPackageToDwcaExport)));
+        assert!(!out.exists());
     }
 }

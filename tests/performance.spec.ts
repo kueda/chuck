@@ -20,6 +20,7 @@ async function setupMockTauriWithCustomData(
 
   const customArchive: ArchiveInfo = {
     name: archiveName,
+    format: 'dwca',
     coreCount: coreCount,
     coreIdColumn: 'occurrenceID',
     availableColumns: [
