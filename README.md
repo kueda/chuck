@@ -14,6 +14,9 @@ A desktop application for browsing biodiversity occurrences in [DarwinCore Archi
   * authentication so you can include coordinates you have permission to see
   * CLI (e.g. `cargo run -p chuck-cli -- obs --user kueda --d1 2026-01-01 --d2 2026-02-01 --format dwc`, or `--format dwc-dp` for a data package)
 
+### Android and iOS
+Mobile builds are for viewing archives in the field. They work offline, including maps if you download a basemap first, but they can't download from iNaturalist or export.
+
 ## Status
 
 Under active development, hoping to get some builds up for testing in early 2026. Still very rough in terms of... well in terms of everything.

@@ -109,7 +109,8 @@ impl Archive {
 
         // Keep a copy of the original archive for lazy photo extraction.
         // On desktop, a hard link is instant and avoids duplicating data.
-        // On Android/iOS, hard links across sandbox boundaries are denied, so we copy.
+        // On Android/iOS, hard links are denied, but the file picker already made a copy
+        // for us, so we move that.
         let archive_copy_path = storage_dir.join("archive.zip");
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         std::fs::hard_link(archive_path, &archive_copy_path).map_err(|e| ChuckError::FileOpen {
@@ -117,13 +118,12 @@ impl Archive {
             source: e,
         })?;
         #[cfg(any(target_os = "android", target_os = "ios"))]
-        std::fs::copy(archive_path, &archive_copy_path).map_err(|e| ChuckError::FileOpen {
-            path: archive_copy_path.clone(),
-            source: std::io::Error::new(std::io::ErrorKind::Other, e.to_string()),
-        })?;
+        std::fs::rename(archive_path, &archive_copy_path)
+            .or_else(|_| std::fs::copy(archive_path, &archive_copy_path).map(|_| ()))
+            .map_err(|e| ChuckError::FileOpen { path: archive_copy_path.clone(), source: e })?;
 
         progress_callback("extracting");
-        extract_archive(archive_path, &storage_dir, format)?;
+        extract_archive(&archive_copy_path, &storage_dir, format)?;
 
         // Create database from the extracted files
         let db_name = archive_path

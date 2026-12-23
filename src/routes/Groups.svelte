@@ -14,6 +14,7 @@ import {
 } from '$lib/tauri-api';
 import type { Occurrence } from '$lib/types/archive';
 import type { SearchParams } from '$lib/utils/filterCategories';
+import { isMobile } from '$lib/utils/platform';
 
 interface Props {
   coreIdColumn: string;
@@ -92,7 +93,7 @@ $effect(() => {
 </script>
 
 <div class="flex h-full flex-col">
-  <div class="h-full overflow-y-auto gap-4 p-4">
+  <div class="h-full overflow-y-auto gap-4 p-4 max-md:px-0">
     {#if loading}
       <div class="flex items-center justify-center p-8">
         <span class="text-surface-500">Loading aggregation...</span>
@@ -131,7 +132,7 @@ $effect(() => {
           </table>
         </div>
       {:else if currentView === 'cards'}
-        <div class="grid gap-4 grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+        <div class="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
           {#each results as result}
             <div
               class="card preset-filled-surface-100-900 border-surface-200-800
@@ -190,8 +191,8 @@ $effect(() => {
   </div>
 
   <BottomControls>
-    <div class="w-1/4 flex items-center gap-2 text-nowrap text-sm">
-      <label for="group-by-field" class="font-medium">Group</label>
+    <div class="w-1/4 max-md:grow flex items-center gap-2 text-nowrap text-sm">
+      <label for="group-by-field" class="font-medium max-md:sr-only">Group</label>
       <select
         id="group-by-field"
         bind:value={selectedField}
@@ -204,11 +205,11 @@ $effect(() => {
       </select>
     </div>
     <ViewSwitcher bind:view={currentView} views={['table', 'cards', 'rows']}/>
-    <div class="w-1/4 flex justify-end">
+    <div class="w-1/4 flex justify-end" class:hidden={isMobile()}>
       <Menu onSelect={handleExportGroupsCsv}>
         <Menu.Trigger class="btn hover:preset-tonal" disabled={!selectedField}>
           <FileDown size={16} />
-          Export
+          <span class="max-md:sr-only">Export</span>
         </Menu.Trigger>
         <Portal>
           <Menu.Positioner>

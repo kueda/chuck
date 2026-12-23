@@ -9,19 +9,23 @@ import {
 } from '@skeletonlabs/skeleton-svelte';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import {
+  ArrowLeft,
   Combine,
+  EllipsisVertical,
   FileDown,
   Grid3x3,
   Import,
   Map as MapIcon,
   Package,
   Sheet,
+  SlidersHorizontal,
 } from 'lucide-svelte';
 import { onMount } from 'svelte';
 import BottomControls from '$lib/components/BottomControls.svelte';
 import Filters from '$lib/components/Filters.svelte';
 import LogDrawer from '$lib/components/LogDrawer.svelte';
 import ViewSwitcher from '$lib/components/ViewSwitcher.svelte';
+import { closeOnBack } from '$lib/composables/closeOnBack.svelte';
 import {
   currentArchive,
   exportArchive,
@@ -41,6 +45,7 @@ import {
   type Occurrence,
 } from '$lib/types/archive';
 import type { SearchParams } from '$lib/utils/filterCategories';
+import { isMobile } from '$lib/utils/platform';
 import {
   getColumnPreferences,
   getViewType,
@@ -50,6 +55,8 @@ import {
 import Cards from './Cards.svelte';
 import Groups from './Groups.svelte';
 import MapView from './Map.svelte';
+import Metadata from './metadata/+page.svelte';
+import OfflineBasemaps from './offline-basemaps/+page.svelte';
 import Table from './Table.svelte';
 
 const CHUNK_SIZE = 500;
@@ -82,6 +89,27 @@ let scrollState = $state({ targetIndex: 0, shouldScroll: false });
 let activeTab = $state<string>('occurrences');
 
 let showLogDrawer = $state(false);
+
+// Phones and tablets have no menu bar and only one window, so pages that get
+// their own windows on desktop cover the main one instead
+const mobile = isMobile();
+type Overlay = 'metadata' | 'basemaps';
+let overlay = $state<Overlay | null>(null);
+closeOnBack(
+  () => overlay !== null,
+  () => {
+    overlay = null;
+  },
+);
+
+// Filters cover the page when there isn't room for a sidebar
+let filtersOpen = $state(false);
+closeOnBack(
+  () => filtersOpen,
+  () => {
+    filtersOpen = false;
+  },
+);
 
 // Map state preservation
 let mapCenter = $state<[number, number]>([0, 0]);
@@ -598,15 +626,38 @@ onMount(() => {
 
   </div>
 {:else if archive}
-  <div class="flex flex-row p-4 fixed w-full h-screen">
-    <aside class="pe-4 w-82  flex flex-col relative">
-      <div class="overflow-y-auto">
+  <div
+    class="flex flex-row p-4 fixed w-full h-dvh max-md:p-2
+      max-md:pt-[max(0.5rem,env(safe-area-inset-top))]
+      max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+  >
+    <!-- This covers narrow screens when it's open -->
+    <aside
+      class={[
+        'flex flex-col md:relative md:pe-4 md:w-82',
+        'max-md:fixed max-md:inset-0 max-md:z-40 max-md:bg-white',
+        'max-md:p-4 max-md:pt-[max(1rem,env(safe-area-inset-top))]',
+        'max-md:pb-[max(1rem,env(safe-area-inset-bottom))]',
+        !filtersOpen && 'max-md:hidden',
+      ]}
+    >
+      <div class="overflow-y-auto max-md:grow">
         <Filters
           onSearchChange={handleSearchChange}
           availableColumns={archive?.availableColumns ?? []}
           {searchParams}
         />
       </div>
+      {#if filtersOpen}
+        <button
+          type="button"
+          class="btn preset-filled md:hidden mt-2"
+          onclick={() => (filtersOpen = false)}
+        >
+          Show {filteredTotal.toLocaleString()}
+          {filteredTotal === 1 ? 'occurrence' : 'occurrences'}
+        </button>
+      {/if}
     </aside>
     <main class="overflow-hidden w-full relative flex flex-col">
       <Tabs
@@ -614,7 +665,16 @@ onMount(() => {
         onValueChange={(details) => (activeTab = details.value)}
         class="flex h-full flex-col"
       >
-        <Tabs.List class="border-b border-surface-200-800 px-4 mb-0 flex flex-row">
+        <div class="flex flex-row shrink-0">
+        <button
+          type="button"
+          class="btn hover:preset-tonal md:hidden"
+          aria-label="Filters"
+          onclick={() => (filtersOpen = true)}
+        >
+          <SlidersHorizontal size={18} />
+        </button>
+        <Tabs.List class="border-b border-surface-200-800 md:px-4 mb-0 flex flex-row grow">
           <Tabs.Trigger value="occurrences" class="btn hover:preset-tonal grow">
             <Grid3x3 size={18} />
             Occurrences
@@ -625,8 +685,37 @@ onMount(() => {
           </Tabs.Trigger>
           <Tabs.Indicator class="bg-surface-950-50" />
         </Tabs.List>
+        {#if mobile}
+          <!-- These are in the menu bar on desktop -->
+          <Menu
+            onSelect={(details) => {
+              if (details.value === 'open') openArchive();
+              else overlay = details.value as Overlay;
+            }}
+          >
+            <Menu.Trigger class="btn hover:preset-tonal" aria-label="More">
+              <EllipsisVertical size={18} />
+            </Menu.Trigger>
+            <Portal>
+              <Menu.Positioner>
+                <Menu.Content>
+                  <Menu.Item value="open">
+                    <Menu.ItemText>Open Archive</Menu.ItemText>
+                  </Menu.Item>
+                  <Menu.Item value="metadata">
+                    <Menu.ItemText>Archive Metadata</Menu.ItemText>
+                  </Menu.Item>
+                  <Menu.Item value="basemaps">
+                    <Menu.ItemText>Offline Basemaps</Menu.ItemText>
+                  </Menu.Item>
+                </Menu.Content>
+              </Menu.Positioner>
+            </Portal>
+          </Menu>
+        {/if}
+        </div>
 
-        <Tabs.Content value="occurrences" class="flex overflow-hidden flex-col grow">
+        <Tabs.Content value="occurrences" class="flex overflow-hidden flex-col flex-1 min-h-0">
           <div class="h-full overflow-y-auto" bind:this={scrollElement} data-testid="occurrences-scroll-container">
             {#if currentView === 'table'}
               <Table
@@ -684,12 +773,14 @@ onMount(() => {
             {/if}
           </div>
           <BottomControls>
-            <div class="w-1/4">
+            <div class="w-1/4 max-md:grow max-md:text-sm">
               {#if filteredTotal < archive.coreCount}
-                <strong>{filteredTotal}</strong> / {archive.coreCount} occurrences
+                <strong>{filteredTotal}</strong> / {archive.coreCount}
+                <span class="max-md:sr-only">occurrences</span>
               {/if}
             </div>
             <ViewSwitcher bind:view={currentView} {onViewChange} />
+            {#if !mobile}
             <div class="w-1/4 flex justify-end">
               <Menu
                 onSelect={details => {
@@ -707,7 +798,7 @@ onMount(() => {
               >
                 <Menu.Trigger class="btn hover:preset-tonal">
                   <FileDown size={16} />
-                  Export
+                  <span class="max-md:sr-only">Export</span>
                 </Menu.Trigger>
                 <Portal>
                   <Menu.Positioner>
@@ -735,6 +826,7 @@ onMount(() => {
                 </Portal>
               </Menu>
             </div>
+            {/if}
           </BottomControls>
         </Tabs.Content>
 
@@ -771,6 +863,15 @@ onMount(() => {
       >
         Open Archive
       </button>
+      {#if mobile}
+        <button
+          type="button"
+          class="btn preset-tonal mt-3 w-full"
+          onclick={() => (overlay = 'basemaps')}
+        >
+          Offline Basemaps
+        </button>
+      {:else}
       <button
         type="button"
         class="btn preset-tonal mt-3"
@@ -784,6 +885,30 @@ onMount(() => {
       >
         Download From iNaturalist
       </button>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+{#if overlay}
+  <div
+    class="fixed inset-0 z-40 bg-white flex flex-col
+      pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+  >
+    <button
+      type="button"
+      class="btn hover:preset-tonal self-start mx-2 mt-2"
+      onclick={() => (overlay = null)}
+    >
+      <ArrowLeft size={18} />
+      Back
+    </button>
+    <div class="grow overflow-y-auto">
+      {#if overlay === 'metadata'}
+        <Metadata />
+      {:else}
+        <OfflineBasemaps />
+      {/if}
     </div>
   </div>
 {/if}

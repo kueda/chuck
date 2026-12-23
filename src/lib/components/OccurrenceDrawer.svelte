@@ -16,6 +16,7 @@ import {
 import Agent from '$lib/components/Agent.svelte';
 import Markup from '$lib/components/Markup.svelte';
 import Taxon from '$lib/components/Taxon.svelte';
+import { closeOnBack } from '$lib/composables/closeOnBack.svelte';
 import { invoke } from '$lib/tauri-api';
 import type {
   Audiovisual,
@@ -133,6 +134,14 @@ $effect(() => {
   }
 });
 
+closeOnBack(
+  () => open,
+  () => {
+    open = false;
+    onClose();
+  },
+);
+
 async function loadOccurrence() {
   if (!occurrenceId) return;
 
@@ -237,7 +246,7 @@ const coreFields = {
     />
     <Dialog.Positioner class="fixed inset-0 z-50 flex justify-end">
       <Dialog.Content
-        class="h-screen w-[70%] bg-white dark:bg-gray-800 shadow-xl overflow-y-auto animate-slide-in-right"
+        class="h-dvh w-full md:w-[70%] bg-white dark:bg-gray-800 shadow-xl overflow-y-auto animate-slide-in-right"
         data-testid="occurrence-drawer"
         tabindex={0}
         onkeydown={(e) => {
@@ -253,8 +262,8 @@ const coreFields = {
           }
         }}
       >
-        <header class="sticky top-0 bg-white dark:bg-gray-800 px-6 py-4 flex items-center justify-between z-10">
-          <div class="flex items-center gap-4">
+        <header class="sticky top-0 bg-white dark:bg-gray-800 px-4 md:px-6 py-4 max-md:pt-[max(1rem,env(safe-area-inset-top))] gap-2 flex items-center justify-between z-10">
+          <div class="flex items-center gap-2 md:gap-4">
             {#if onPrevious}
               <button
                 type="button"
@@ -262,7 +271,7 @@ const coreFields = {
                 onclick={onPrevious}
               >
                 <ArrowLeft size={20} />
-                <span>Prev</span>
+                <span class="max-md:sr-only">Prev</span>
               </button>
             {/if}
             {#if onNext}
@@ -272,19 +281,19 @@ const coreFields = {
                 onclick={onNext}
               >
                 <ArrowRight size={20} />
-                Next
+                <span class="max-md:sr-only">Next</span>
               </button>
             {/if}
           </div>
-          <div class="center"><Markup text={`${coreIdColumn}: ${occurrenceId}`} /></div>
+          <div class="center max-md:truncate max-md:text-sm"><Markup text={`${coreIdColumn}: ${occurrenceId}`} /></div>
           <Dialog.CloseTrigger class="btn btn-sm">
             <X size={20} />
-            Close
+            <span class="max-md:sr-only">Close</span>
           </Dialog.CloseTrigger>
         </header>
 
         <!-- Content -->
-        <div bind:this={drawerContent} class="px-6 pb-6">
+        <div bind:this={drawerContent} class="px-4 md:px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           {#if loading}
             <div class="flex justify-center items-center h-64">
               <div class="text-gray-500">Loading...</div>
@@ -296,7 +305,7 @@ const coreFields = {
               <h1 class="text-2xl font-bold mb-2">
                 <Taxon item={occurrence} />
               </h1>
-              <div class="flex text-gray-500 gap-4">
+              <div class="flex max-md:flex-wrap text-gray-500 gap-4 max-md:gap-y-1">
                 <Agent name={occurrence.recordedBy} id={occurrence.recordedByID} />
                 <span class="flex flex-row items-center gap-1 text-nowrap">
                   <Calendar size={16} />
@@ -382,7 +391,7 @@ const coreFields = {
                   />
                 </div>
               {/if}
-              <dl class="grid grid-cols-3 gap-4">
+              <dl class="grid grid-cols-2 md:grid-cols-3 gap-4">
                 {#each coreFields.where as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>

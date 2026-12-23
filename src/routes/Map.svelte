@@ -9,6 +9,7 @@ import { buildMapStyle } from '$lib/mapStyle';
 import { getTileUrlBase, invoke, listBasemaps } from '$lib/tauri-api';
 import type { Occurrence } from '$lib/types/archive';
 import type { SearchParams } from '$lib/utils/filterCategories';
+import { isMobile } from '$lib/utils/platform';
 
 interface Props {
   drawerState: DrawerState;
@@ -147,10 +148,20 @@ onMount(async () => {
     });
 
     // Handle marker clicks to open drawer
-    map?.on('click', 'occurrence-points', (e) => {
-      if (!e.features || e.features.length === 0) return;
+    map?.on('click', (e) => {
+      // Points are smaller than fingertips
+      const margin = isMobile() ? 12 : 0;
+      const { x, y } = e.point;
+      const features = map?.queryRenderedFeatures(
+        [
+          [x - margin, y - margin],
+          [x + margin, y + margin],
+        ],
+        { layers: ['occurrence-points'] },
+      );
+      if (!features || features.length === 0) return;
 
-      const feature = e.features[0];
+      const feature = nearestFeature(features, e.point);
       const coreId = feature.properties?.core_id;
 
       if (coreId) {
@@ -180,6 +191,19 @@ onMount(async () => {
   });
 });
 
+function nearestFeature(
+  features: maplibregl.MapGeoJSONFeature[],
+  point: maplibregl.Point,
+) {
+  const distance = (feature: maplibregl.MapGeoJSONFeature) => {
+    const { coordinates } = feature.geometry as GeoJSON.Point;
+    return map?.project(coordinates as [number, number]).dist(point) ?? 0;
+  };
+  return features.reduce((nearest, feature) =>
+    distance(feature) < distance(nearest) ? feature : nearest,
+  );
+}
+
 function handleBoundsChange(bounds: {
   nelat: number;
   nelng: number;
@@ -204,7 +228,7 @@ onDestroy(() => {
 
 <div class="map-wrapper">
   <div bind:this={mapContainer} class="map-container"></div>
-  <div class="debug-info">
+  <div class="debug-info max-md:hidden">
     <div>Zoom: {zoom.toFixed(2)}</div>
     <div>Center: {center[0].toFixed(4)}, {center[1].toFixed(4)}</div>
   </div>

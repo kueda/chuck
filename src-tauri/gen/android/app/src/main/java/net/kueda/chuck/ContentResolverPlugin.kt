@@ -2,6 +2,7 @@ package net.kueda.chuck
 
 import android.app.Activity
 import android.net.Uri
+import android.provider.OpenableColumns
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
@@ -29,7 +30,11 @@ class ContentResolverPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("ContentResolver returned null for URI: $uri")
                 return
             }
-            val tempFile = File(activity.cacheDir, "chuck_archive_${System.currentTimeMillis()}.zip")
+            // Chuck moves this file when it opens it, so this only has files it couldn't open
+            val tempDir = File(activity.cacheDir, "opened")
+            tempDir.deleteRecursively()
+            tempDir.mkdirs()
+            val tempFile = File(tempDir, displayName(contentUri))
             FileOutputStream(tempFile).use { out ->
                 inputStream.use { it.copyTo(out) }
             }
@@ -39,5 +44,16 @@ class ContentResolverPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (e: Exception) {
             invoke.reject("Failed to resolve content URI: ${e.message}")
         }
+    }
+
+    /** Gets the file's name, which Chuck uses to remember preferences for each archive */
+    private fun displayName(uri: Uri): String {
+        val columns = arrayOf(OpenableColumns.DISPLAY_NAME)
+        val name = activity.contentResolver.query(uri, columns, null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+        // Other apps choose this name, so make sure it's safe to use in a path
+        return (name ?: "archive.zip").replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").trimStart('.', ' ')
+            .ifEmpty { "archive.zip" }
     }
 }

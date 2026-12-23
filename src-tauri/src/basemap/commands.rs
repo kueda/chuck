@@ -157,13 +157,23 @@ impl AsyncBackend for ChunkedHttpBackend {
 
 const PLANET_PMTILES_BASE: &str = "https://build.protomaps.com";
 
+fn pmtiles_client() -> Result<pmtiles::reqwest::Client, String> {
+    let builder = pmtiles::reqwest::Client::builder().user_agent("Chuck/0.1");
+    // By default this checks certificates with Android's Java API, which panics
+    // because nothing sets that up, so use a bundled list of authorities instead
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(
+        webpki_root_certs::TLS_SERVER_ROOT_CERTS
+            .iter()
+            .filter_map(|cert| pmtiles::reqwest::Certificate::from_der(cert).ok()),
+    );
+    builder.build().map_err(|e| format!("HTTP client error: {e}"))
+}
+
 /// Discover the latest available Protomaps daily build URL.
 /// Tries yesterday through 7 days ago, returns the first that responds 200.
 async fn discover_planet_url() -> Result<String, String> {
-    let client = pmtiles::reqwest::Client::builder()
-        .user_agent("Chuck/0.1")
-        .build()
-        .map_err(|e| format!("HTTP client error: {e}"))?;
+    let client = pmtiles_client()?;
 
     let today = chrono::Utc::now().date_naive();
     for days_ago in 1..=7 {
@@ -234,10 +244,7 @@ async fn open_remote_reader() -> Result<
     let planet_url = discover_planet_url().await?;
     log::debug!("got planet_url: {planet_url}");
 
-    let client = pmtiles::reqwest::Client::builder()
-        .user_agent("Chuck/0.1")
-        .build()
-        .map_err(|e| format!("HTTP client error: {e}"))?;
+    let client = pmtiles_client()?;
 
     let backend =
         ChunkedHttpBackend::try_new(client, &planet_url)

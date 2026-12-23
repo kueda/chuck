@@ -13,7 +13,11 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-svelte';
+import { untrack } from 'svelte';
+import { closeOnBack } from '$lib/composables/closeOnBack.svelte';
+import { isMobile } from '$lib/utils/platform';
 
+const SWIPE_DISTANCE = 50; // pixels to swipe to change photos
 const PAN_INCREMENT = 50; // pixels to pan with button click
 const MAX_ZOOM = 5;
 const FALLBACK_MIN_ZOOM = 0.5; // Fallback when image not loaded
@@ -60,6 +64,7 @@ let zoom = $state(FALLBACK_MIN_ZOOM);
 let panX = $state(0);
 let panY = $state(0);
 let imgElement: HTMLImageElement | null = $state(null);
+let loadedPhotoUrl = $state<string | null>(null);
 let containerElement: HTMLDivElement | null = $state(null);
 let convertedPhotoUrl = $state<string | null>(null);
 let navPrevButton: HTMLButtonElement | null = $state(null);
@@ -71,6 +76,13 @@ let panDownButton: HTMLButtonElement | null = $state(null);
 let zoomInButton: HTMLButtonElement | null = $state(null);
 let zoomOutButton: HTMLButtonElement | null = $state(null);
 let resetZoomButton: HTMLButtonElement | null = $state(null);
+
+closeOnBack(
+  () => open,
+  () => {
+    open = false;
+  },
+);
 
 // Check if a path is a local file path (not a URL)
 function isLocalPath(path: string): boolean {
@@ -104,7 +116,10 @@ const displayPhotoUrl = $derived(convertedPhotoUrl);
 
 // Calculate minimum zoom to fit image in viewport
 const minZoom = $derived.by(() => {
-  if (!imgElement || !containerElement) return FALLBACK_MIN_ZOOM;
+  // An image has no size until it loads
+  if (!imgElement || !containerElement || loadedPhotoUrl !== displayPhotoUrl) {
+    return FALLBACK_MIN_ZOOM;
+  }
 
   const containerRect = containerElement.getBoundingClientRect();
   const { naturalWidth, naturalHeight } = imgElement;
@@ -155,7 +170,8 @@ let hasDragged = $state(false);
 $effect(() => {
   if (open && photos.length > 0) {
     currentIndex = Math.min(initialIndex, photos.length - 1);
-    zoom = minZoom;
+    // This changes as each photo loads, which shouldn't reset the index
+    zoom = untrack(() => minZoom);
   }
 });
 
@@ -184,6 +200,13 @@ $effect(() => {
   }
 });
 
+// Get a position relative to the center of the container
+function fromCenter(clientX: number, clientY: number): [number, number] {
+  if (!containerElement) return [0, 0];
+  const { left, top, width, height } = containerElement.getBoundingClientRect();
+  return [clientX - left - width / 2, clientY - top - height / 2];
+}
+
 function handleWheel(e: WheelEvent) {
   e.preventDefault();
 
@@ -196,9 +219,7 @@ function handleWheel(e: WheelEvent) {
   if (newZoom === oldZoom) return; // No change
 
   // Calculate mouse position relative to container
-  const containerRect = containerElement.getBoundingClientRect();
-  const mouseX = e.clientX - containerRect.left - containerRect.width / 2;
-  const mouseY = e.clientY - containerRect.top - containerRect.height / 2;
+  const [mouseX, mouseY] = fromCenter(e.clientX, e.clientY);
 
   // Adjust pan to keep the point under the mouse fixed
   // The point under the mouse should stay in the same place in viewport coordinates
@@ -357,6 +378,81 @@ function navigatePrevious() {
   currentIndex = (currentIndex - 1 + photos.length) % photos.length;
 }
 
+// Where fingers are, their distance apart, and how the photo was arranged when
+// they got there
+let gesture: {
+  center: [number, number];
+  distance: number;
+  zoom: number;
+  panX: number;
+  panY: number;
+} | null = null;
+
+function measureTouches(touches: TouchList | Touch[]) {
+  const points = Array.from(touches).map((t) =>
+    fromCenter(t.clientX, t.clientY),
+  );
+  const [[x1, y1], [x2, y2] = points[0]] = points;
+  const center: [number, number] = [(x1 + x2) / 2, (y1 + y2) / 2];
+  return { center, distance: Math.hypot(x2 - x1, y2 - y1) };
+}
+
+function handleTouchStart(e: TouchEvent) {
+  gesture = { ...measureTouches(e.touches), zoom, panX, panY };
+}
+
+function handleTouchMove(e: TouchEvent) {
+  if (!gesture || (e.touches.length < 2 && !isPannable)) return;
+
+  const { center, distance } = measureTouches(e.touches);
+  const scale = gesture.distance > 0 ? distance / gesture.distance : 1;
+  const newZoom = Math.max(minZoom, Math.min(MAX_ZOOM, gesture.zoom * scale));
+
+  // Keep the same part of the photo under the fingers
+  const zoomRatio = newZoom / gesture.zoom;
+  const x = center[0] - zoomRatio * (gesture.center[0] - gesture.panX);
+  const y = center[1] - zoomRatio * (gesture.center[1] - gesture.panY);
+
+  // Calculate this from the new zoom since the photo hasn't been resized yet
+  const maxPanX = Math.max(
+    0,
+    ((imgElement?.naturalWidth ?? 0) * newZoom -
+      (containerElement?.clientWidth ?? 0)) /
+      2,
+  );
+  const maxPanY = Math.max(
+    0,
+    ((imgElement?.naturalHeight ?? 0) * newZoom -
+      (containerElement?.clientHeight ?? 0)) /
+      2,
+  );
+  panX = Math.max(-maxPanX, Math.min(maxPanX, x));
+  panY = Math.max(-maxPanY, Math.min(maxPanY, y));
+  zoom = newZoom;
+}
+
+function handleTouchEnd(e: TouchEvent) {
+  // Stop taps from turning into clicks, which zoom all the way in
+  e.preventDefault();
+
+  if (e.touches.length > 0) {
+    // One finger is left after a pinch
+    handleTouchStart(e);
+    return;
+  }
+
+  if (gesture && gesture.distance === 0 && !isPannable && photos.length > 1) {
+    const { center } = measureTouches(e.changedTouches);
+    const deltaX = center[0] - gesture.center[0];
+    const deltaY = center[1] - gesture.center[1];
+    if (Math.abs(deltaX) > Math.max(SWIPE_DISTANCE, Math.abs(deltaY))) {
+      if (deltaX < 0) navigateNext();
+      else navigatePrevious();
+    }
+  }
+  gesture = null;
+}
+
 function handleMouseDown(e: MouseEvent) {
   if (!isPannable) return;
 
@@ -491,7 +587,7 @@ function handleMouseUp(e: MouseEvent) {
           }
         }}
       >
-        <Dialog.CloseTrigger class={`${BTN_BASE_CLASSES.join(' ')} top-4 right-4`}>
+        <Dialog.CloseTrigger class={`${BTN_BASE_CLASSES.join(' ')} top-[max(1rem,env(safe-area-inset-top))] right-4`}>
           <X size={24} />
           Close
         </Dialog.CloseTrigger>
@@ -525,7 +621,7 @@ function handleMouseUp(e: MouseEvent) {
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <div
             bind:this={containerElement}
-            class="overflow-auto w-full h-full flex items-center justify-center"
+            class="overflow-auto w-full h-full flex items-center justify-center touch-none"
             role="application"
             tabindex="0"
             onwheel={handleWheel}
@@ -533,11 +629,16 @@ function handleMouseUp(e: MouseEvent) {
             onmousemove={handleMouseMove}
             onmouseup={handleMouseUp}
             onmouseleave={handleMouseUp}
+            ontouchstart={handleTouchStart}
+            ontouchmove={handleTouchMove}
+            ontouchend={handleTouchEnd}
+            ontouchcancel={() => (gesture = null)}
             aria-label="Photo zoom and pan container"
           >
             <img
               bind:this={imgElement}
               src={displayPhotoUrl}
+              onload={() => (loadedPhotoUrl = displayPhotoUrl)}
               alt="Full size"
               class="max-w-none"
               style="transform: translate({panX}px, {panY}px) scale({zoom}); cursor: {isDragging ? 'grabbing' : isPannable ? 'grab' : zoom > 1 ? 'zoom-out' : 'zoom-in'};"
@@ -580,7 +681,7 @@ function handleMouseUp(e: MouseEvent) {
           </button>
 
           <!-- Pan Controls (only when pannable) -->
-          {#if isPannable}
+          {#if isPannable && !isMobile()}
             <button
               bind:this={panUpButton}
               type="button"
