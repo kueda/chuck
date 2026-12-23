@@ -9,7 +9,7 @@ use chuck_core::darwin_core::Occurrence;
 use duckdb::Connection;
 
 use super::database::{Database, TYPE_OVERRIDES};
-use crate::dwca::{DataPackage, Resource};
+use crate::dwca::data_package::{normalize, DataPackage, Resource, Table};
 use crate::error::{ChuckError, Result};
 
 /// Columns of the multimedia table and the media columns they come from, in
@@ -28,45 +28,29 @@ const MULTIMEDIA_COLUMNS: [(&str, &[&str]); 10] = [
 ];
 
 /// A view of one of the package's tables
-struct Table<'a> {
-    resource: &'a Resource,
+struct TableView<'a> {
+    table: Table<'a>,
     view: String,
-    columns: Vec<String>,
 }
 
-impl Table<'_> {
-    /// Finds a column by name, ignoring case and punctuation
-    fn column(&self, name: &str) -> Option<&str> {
-        let name = normalize(name);
-        self.columns.iter().find(|c| normalize(c) == name).map(|c| c.as_str())
-    }
+impl<'a> std::ops::Deref for TableView<'a> {
+    type Target = Table<'a>;
 
-    /// Finds the first of several columns that exists
-    fn first_column<'b>(&self, names: impl IntoIterator<Item = &'b str>) -> Option<&str> {
-        names.into_iter().find_map(|name| self.column(name))
+    fn deref(&self) -> &Table<'a> {
+        &self.table
     }
+}
 
-    /// Finds the primary key. The 1.0 schemas use e.g. `event_pk`, while
-    /// earlier packages use e.g. `eventID`.
-    fn primary_key(&self, fallbacks: &[&str]) -> Option<&str> {
-        let declared = match self.resource.schema.primary_key.as_slice() {
-            [key] => Some(key.as_str()),
-            _ => None,
-        };
-        self.first_column(declared.into_iter().chain(fallbacks.iter().copied()))
-    }
-
-    /// Finds the column that refers to another table and the column it refers to
+impl TableView<'_> {
+    /// Finds the column that refers to another table and the column it refers
+    /// to, both quoted
     fn link(
         &self,
-        other: &Table,
+        other: &TableView,
         fallbacks: &[&str],
         other_key: Option<&str>,
     ) -> Option<(String, String)> {
-        let declared = self.resource.foreign_key(&other.resource.name);
-        let column =
-            self.first_column(declared.map(|(c, _)| c).into_iter().chain(fallbacks.iter().copied()))?;
-        let referenced = declared.and_then(|(_, r)| other.column(r)).or(other_key)?;
+        let (column, referenced) = self.table.link(other, fallbacks, other_key)?;
         Some((quote(column), quote(referenced)))
     }
 }
@@ -157,7 +141,7 @@ fn create_view<'a>(
     package: &'a DataPackage,
     storage_dir: &Path,
     name: &str,
-) -> Result<Option<Table<'a>>> {
+) -> Result<Option<TableView<'a>>> {
     let Some(resource) = package.resource(name).filter(|r| !r.paths.is_empty()) else {
         return Ok(None);
     };
@@ -199,7 +183,7 @@ fn create_view<'a>(
         ),
         [],
     )?;
-    Ok(Some(Table { resource, view, columns }))
+    Ok(Some(TableView { table: Table { resource, columns }, view }))
 }
 
 /// Works out what to call a file's columns. Headers that only differ from one of
@@ -232,10 +216,10 @@ fn rename_columns(file_columns: &[String], resource: &Resource) -> Vec<String> {
 /// package doesn't say.
 fn create_media_links(
     conn: &Connection,
-    occurrence: &Table,
+    occurrence: &TableView,
     occurrence_key: &str,
-    media: &Table,
-    occurrence_media: &Table,
+    media: &TableView,
+    occurrence_media: &TableView,
 ) -> Result<bool> {
     let Some(media_key) = media.primary_key(&["media_pk", "mediaID"]) else {
         return Ok(false);
@@ -270,7 +254,7 @@ fn create_media_links(
     Ok(true)
 }
 
-fn create_multimedia(conn: &Connection, media: &Table, core_id: &str) -> Result<()> {
+fn create_multimedia(conn: &Connection, media: &TableView, core_id: &str) -> Result<()> {
     let columns: Vec<String> = MULTIMEDIA_COLUMNS
         .iter()
         .filter_map(|(name, sources)| {
@@ -303,10 +287,10 @@ fn create_multimedia(conn: &Connection, media: &Table, core_id: &str) -> Result<
 /// the latter that can fill in blanks in the occurrences table.
 fn create_identifications(
     conn: &Connection,
-    occurrence: &Table,
+    occurrence: &TableView,
     occurrence_key: &str,
-    identification: &Table,
-    media: Option<&Table>,
+    identification: &TableView,
+    media: Option<&TableView>,
     core_id: &str,
 ) -> Result<Vec<String>> {
     let mut links = Vec::new();
@@ -385,9 +369,9 @@ fn create_identifications(
 
 fn create_comments(
     conn: &Connection,
-    occurrence: &Table,
+    occurrence: &TableView,
     occurrence_key: &str,
-    comment: &Table,
+    comment: &TableView,
     core_id: &str,
 ) -> Result<()> {
     let Some((from, to)) =
@@ -427,7 +411,7 @@ struct Detail {
 
 /// Finds out if occurrences were captive, which iNaturalist data has assertions
 /// about
-fn captive_detail(occurrence: &Table, occurrence_key: &str, assertion: &Table) -> Option<Detail> {
+fn captive_detail(occurrence: &TableView, occurrence_key: &str, assertion: &TableView) -> Option<Detail> {
     let (from, to) =
         assertion.link(occurrence, &["occurrence_fk", "occurrenceID"], Some(occurrence_key))?;
     Some(Detail {
@@ -443,7 +427,7 @@ fn captive_detail(occurrence: &Table, occurrence_key: &str, assertion: &Table) -
     })
 }
 
-fn license_detail(event: &Table, event_policy: &Table, policy: &Table) -> Option<Detail> {
+fn license_detail(event: &TableView, event_policy: &TableView, policy: &TableView) -> Option<Detail> {
     let (to_event, event_ref) =
         event_policy.link(event, &["event_fk", "eventID"], event.primary_key(&["event_pk"]))?;
     let (to_policy, policy_ref) = event_policy.link(
@@ -469,9 +453,9 @@ fn license_detail(event: &Table, event_policy: &Table, policy: &Table) -> Option
 /// comes first, then the event's, then the identification's, then the detail's.
 fn create_occurrences(
     conn: &Connection,
-    occurrence: &Table,
+    occurrence: &TableView,
     occurrence_key: &str,
-    event: Option<&Table>,
+    event: Option<&TableView>,
     accepted_columns: &[String],
     details: Vec<Detail>,
     core_id: &str,
@@ -566,10 +550,6 @@ fn create_occurrences(
 /// Whether a column only exists to link tables together, like `event_fk`
 fn is_key(column: &str) -> bool {
     column.ends_with("_pk") || column.ends_with("_fk")
-}
-
-fn normalize(name: &str) -> String {
-    name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
 }
 
 /// Quotes a column name from a package, which could contain anything

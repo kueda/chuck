@@ -14,7 +14,7 @@ const dataPackage = JSON.stringify({
 });
 
 test.describe('Darwin Core Data Packages', () => {
-  test('only offers DwC-A export for DwC-A', async ({ page }) => {
+  test('exports a DwC-A as a DwC-A', async ({ page }) => {
     await setupMockTauri(page);
     await page.goto('/');
     await waitForAppReady(page);
@@ -22,9 +22,10 @@ test.describe('Darwin Core Data Packages', () => {
     await page.getByRole('button', { name: 'Export' }).click();
     await expect(page.getByRole('menuitem', { name: 'CSV' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'DwC-A' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'DwC-DP' })).toBeHidden();
   });
 
-  test('does not offer DwC-A export for a data package', async ({ page }) => {
+  test('exports a data package as a data package', async ({ page }) => {
     await setupMockTauri(page, {
       archive: { ...mockArchive, format: 'dwcdp' },
       dataPackage,
@@ -35,6 +36,7 @@ test.describe('Darwin Core Data Packages', () => {
     await page.getByRole('button', { name: 'Export' }).click();
     await expect(page.getByRole('menuitem', { name: 'CSV' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'DwC-A' })).toBeHidden();
+    await expect(page.getByRole('menuitem', { name: 'DwC-DP' })).toBeVisible();
   });
 
   test('marks accepted identifications', async ({ page }) => {

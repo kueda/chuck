@@ -7,8 +7,9 @@ use quick_xml::{Reader, Writer};
 use roxmltree;
 
 use super::table::{copy_rows, Dialect};
+use super::zip_file::{copy_embedded_files, create_zip, save_zip};
 use crate::dwca::{
-    extract_single_file, parse_delimiter, parse_meta_xml, parse_quote, Archive, ArchiveFormat,
+    extract_single_file, parse_delimiter, parse_meta_xml, parse_quote, Archive,
 };
 use crate::error::{ChuckError, Result};
 use crate::search_params::SearchParams;
@@ -134,7 +135,7 @@ fn coord_value(coord: &CoordDir, params: &SearchParams) -> String {
 // ─── Core helpers ────────────────────────────────────────────────────────────
 
 /// Returns a human-readable description of the applied filters.
-fn build_filter_description(params: &SearchParams, count: usize) -> String {
+pub(super) fn build_filter_description(params: &SearchParams, count: usize) -> String {
     let mut parts = Vec::new();
 
     if let (Some(nelat), Some(nelng), Some(swlat), Some(swlng)) =
@@ -237,7 +238,7 @@ fn collect_photo_paths(csv_bytes: &[u8], dialect: impl Into<Dialect>) -> Vec<Str
 /// Modifies an EML XML document to reflect applied filters.
 /// Appends a `<para>` to `<abstract>`, updates `<boundingCoordinates>` if bbox
 /// present, and adds `<taxonomicClassification>` if taxonomic filters present.
-fn modify_eml(eml: &str, params: &SearchParams, count: usize) -> String {
+pub(super) fn modify_eml(eml: &str, params: &SearchParams, count: usize) -> String {
     let filter_desc = build_filter_description(params, count);
 
     if eml.trim().is_empty() {
@@ -538,9 +539,6 @@ pub(super) fn export_dwca_inner(
     path: String,
 ) -> Result<()> {
     let archive = Archive::current(&archives_dir)?;
-    if archive.format == ArchiveFormat::DwcDp {
-        return Err(ChuckError::DataPackageToDwcaExport);
-    }
 
     // Get IDs of all matching occurrences
     let matching_ids = archive.query_matching_ids(search_params.clone())?;
@@ -572,15 +570,9 @@ pub(super) fn export_dwca_inner(
     // Filter core CSV(s) and extension CSVs; collect embedded photo paths
     let deflated_opts = zip::write::FileOptions::<()>::default()
         .compression_method(zip::CompressionMethod::Deflated);
-    let stored_opts = zip::write::FileOptions::<()>::default()
-        .compression_method(zip::CompressionMethod::Stored);
 
     let dest = PathBuf::from(&path);
-    let out_file = std::fs::File::create(&dest).map_err(|e| ChuckError::FileOpen {
-        path: dest.clone(),
-        source: e,
-    })?;
-    let mut zip = zip::ZipWriter::new(out_file);
+    let mut zip = create_zip(&dest)?;
 
     // eml.xml
     zip.start_file("eml.xml", deflated_opts)
@@ -680,33 +672,8 @@ pub(super) fn export_dwca_inner(
         })?;
     }
 
-    // Embedded photos from archive.zip
-    let archive_zip_path = archive.storage_dir.join("archive.zip");
-    if archive_zip_path.exists() && !photo_paths.is_empty()
-        && let Ok(archive_file) = std::fs::File::open(&archive_zip_path)
-            && let Ok(mut src_zip) = zip::ZipArchive::new(archive_file) {
-                for photo_path in &photo_paths {
-                    let normalized = photo_path.replace('\\', "/");
-                    let lower = normalized.to_lowercase();
-                    let opts = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-                        stored_opts
-                    } else {
-                        deflated_opts
-                    };
-                    match src_zip.by_name(&normalized) {
-                        Ok(mut photo_file) => {
-                            if zip.start_file(&normalized, opts).is_ok() {
-                                let _ = std::io::copy(&mut photo_file, &mut zip);
-                            }
-                        }
-                        Err(zip::result::ZipError::FileNotFound) => {}
-                        Err(_) => {}
-                    }
-                }
-            }
-
-    zip.finish().map_err(ChuckError::ArchiveExtraction)?;
-    Ok(())
+    copy_embedded_files(&archive.storage_dir, &photo_paths, &mut zip);
+    save_zip(zip, &dest)
 }
 
 
@@ -1409,14 +1376,8 @@ mod tests {
         assert!(content.contains("id1"), "should contain identification id1");
     }
 
-    /// Opening an archive deletes its extracted data files, so exports have to
-    /// get them from the zip
-    #[test]
-    fn test_export_after_opening_includes_matching_rows() {
-        let temp = tempfile::tempdir().unwrap();
-        let archives_dir = temp.path().join("archives");
-        let source_path = temp.path().join("source.zip");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&source_path).unwrap());
+    fn write_archive(path: &Path) {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
         for (name, content) in [
             (
                 "meta.xml",
@@ -1444,6 +1405,16 @@ mod tests {
             zip.write_all(content.as_bytes()).unwrap();
         }
         zip.finish().unwrap();
+    }
+
+    /// Opening an archive deletes its extracted data files, so exports have to
+    /// get them from the zip
+    #[test]
+    fn test_export_after_opening_includes_matching_rows() {
+        let temp = tempfile::tempdir().unwrap();
+        let archives_dir = temp.path().join("archives");
+        let source_path = temp.path().join("source.zip");
+        write_archive(&source_path);
         Archive::open(&source_path, &archives_dir, |_| {}).unwrap();
 
         let out = temp.path().join("out.zip");
@@ -1463,32 +1434,23 @@ mod tests {
         assert!(zip.by_name("media/2.jpg").is_err());
     }
 
+    /// The archive Chuck reads from can be a hard link to the original
     #[test]
-    fn test_export_refuses_data_package() {
+    fn test_export_over_original_archive() {
         let temp = tempfile::tempdir().unwrap();
         let archives_dir = temp.path().join("archives");
-        let package_path = temp.path().join("package.zip");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&package_path).unwrap());
-        for (name, content) in [
-            (
-                "datapackage.json",
-                r#"{"resources": [{"name": "occurrence", "path": "occurrence.csv"}]}"#,
-            ),
-            ("occurrence.csv", "occurrence_pk,sex\no1,male\n"),
-        ] {
-            zip.start_file(name, zip::write::FileOptions::<()>::default()).unwrap();
-            zip.write_all(content.as_bytes()).unwrap();
-        }
-        zip.finish().unwrap();
-        Archive::open(&package_path, &archives_dir, |_| {}).unwrap();
+        let path = temp.path().join("source.zip");
+        write_archive(&path);
+        Archive::open(&path, &archives_dir, |_| {}).unwrap();
 
-        let out = temp.path().join("out.zip");
-        let result = export_dwca_inner(
-            archives_dir,
-            SearchParams::default(),
-            out.to_string_lossy().into_owned(),
-        );
-        assert!(matches!(result, Err(ChuckError::DataPackageToDwcaExport)));
-        assert!(!out.exists());
+        let params = SearchParams {
+            filters: [("scientificName".to_string(), "Aus bus".to_string())].into(),
+            ..Default::default()
+        };
+        export_dwca_inner(archives_dir, params, path.to_string_lossy().into_owned()).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let csv = std::io::read_to_string(zip.by_name("data/occurrence.csv").unwrap()).unwrap();
+        assert_eq!(csv, "occurrenceID,scientificName\n1,Aus bus\n");
     }
 }

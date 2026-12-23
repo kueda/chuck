@@ -114,7 +114,18 @@ where
 }
 
 impl DataPackage {
+    /// Parses the tables Chuck reads
     pub fn parse(json: &str) -> Result<Self> {
+        Self::parse_resources(json, false)
+    }
+
+    /// Parses every table, apart from any unsupported ones Chuck can't make
+    /// sense of
+    pub fn parse_all(json: &str) -> Result<Self> {
+        Self::parse_resources(json, true)
+    }
+
+    fn parse_resources(json: &str, include_unsupported: bool) -> Result<Self> {
         #[derive(Deserialize)]
         struct Descriptor {
             resources: Vec<serde_json::Value>,
@@ -130,14 +141,14 @@ impl DataPackage {
                 .get("name")
                 .and_then(|name| name.as_str())
                 .is_some_and(|name| SUPPORTED_RESOURCES.contains(&name));
-            if !is_supported {
+            if !is_supported && !include_unsupported {
                 continue;
             }
-            let mut resource: Resource = serde_json::from_value(value).map_err(invalid)?;
-            for path in &mut resource.paths {
-                *path = normalize_path(path)?;
+            match Resource::parse(value) {
+                Ok(resource) => resources.push(resource),
+                Err(e) if is_supported => return Err(e),
+                Err(e) => log::warn!("Ignoring resource: {e}"),
             }
-            resources.push(resource);
         }
         Ok(Self { resources })
     }
@@ -147,6 +158,10 @@ impl DataPackage {
         let json = std::fs::read_to_string(&path)
             .map_err(|source| ChuckError::FileRead { path, source })?;
         Self::parse(&json)
+    }
+
+    pub fn resources(&self) -> &[Resource] {
+        &self.resources
     }
 
     pub fn resource(&self, name: &str) -> Option<&Resource> {
@@ -160,6 +175,14 @@ impl DataPackage {
 }
 
 impl Resource {
+    fn parse(value: serde_json::Value) -> Result<Self> {
+        let mut resource: Self = serde_json::from_value(value).map_err(invalid)?;
+        for path in &mut resource.paths {
+            *path = normalize_path(path)?;
+        }
+        Ok(resource)
+    }
+
     pub fn delimiter(&self) -> String {
         if let Some(delimiter) = &self.dialect.delimiter {
             return delimiter.clone();
@@ -181,16 +204,80 @@ impl Resource {
     }
 
     /// Returns the column that refers to `resource` and the column it refers to
-    pub fn foreign_key(&self, resource: &str) -> Option<(&str, &str)> {
-        self.schema
-            .foreign_keys
-            .iter()
-            .find(|key| key.reference.resource == resource)
-            .and_then(|key| match (key.fields.as_slice(), key.reference.fields.as_slice()) {
-                ([field], [referenced]) => Some((field.as_str(), referenced.as_str())),
-                _ => None,
-            })
+    fn foreign_key(&self, resource: &str) -> Option<(&str, &str)> {
+        self.foreign_keys()
+            .find(|(_, name, _)| *name == resource)
+            .map(|(field, _, referenced)| (field, referenced))
     }
+
+    /// Lists columns that refer to other tables, with the name and column of
+    /// the table each refers to. Leaves out keys made of several columns.
+    pub fn foreign_keys(&self) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.schema.foreign_keys.iter().filter_map(|key| {
+            let ([field], [referenced]) =
+                (key.fields.as_slice(), key.reference.fields.as_slice())
+            else {
+                return None;
+            };
+            // A blank resource means the table refers to itself
+            let resource = match key.reference.resource.as_str() {
+                "" => &self.name,
+                name => name,
+            };
+            Some((field.as_str(), resource, referenced.as_str()))
+        })
+    }
+}
+
+/// A resource and the columns its files have
+pub(crate) struct Table<'a> {
+    pub resource: &'a Resource,
+    pub columns: Vec<String>,
+}
+
+impl Table<'_> {
+    /// Finds a column by name, ignoring case and punctuation
+    pub fn column(&self, name: &str) -> Option<&str> {
+        self.column_index(name).map(|i| self.columns[i].as_str())
+    }
+
+    pub fn column_index(&self, name: &str) -> Option<usize> {
+        let name = normalize(name);
+        self.columns.iter().position(|c| normalize(c) == name)
+    }
+
+    /// Finds the first of several columns that exists
+    fn first_column<'b>(&self, names: impl IntoIterator<Item = &'b str>) -> Option<&str> {
+        names.into_iter().find_map(|name| self.column(name))
+    }
+
+    /// Finds the primary key. The 1.0 schemas use e.g. `event_pk`, while
+    /// earlier packages use e.g. `eventID`.
+    pub fn primary_key(&self, fallbacks: &[&str]) -> Option<&str> {
+        let declared = match self.resource.schema.primary_key.as_slice() {
+            [key] => Some(key.as_str()),
+            _ => None,
+        };
+        self.first_column(declared.into_iter().chain(fallbacks.iter().copied()))
+    }
+
+    /// Finds the column that refers to another table and the column it refers to
+    pub fn link<'b>(
+        &'b self,
+        other: &'b Table,
+        fallbacks: &[&str],
+        other_key: Option<&'b str>,
+    ) -> Option<(&'b str, &'b str)> {
+        let declared = self.resource.foreign_key(&other.resource.name);
+        let column = self
+            .first_column(declared.map(|(c, _)| c).into_iter().chain(fallbacks.iter().copied()))?;
+        let referenced = declared.and_then(|(_, r)| other.column(r)).or(other_key)?;
+        Some((column, referenced))
+    }
+}
+
+pub(crate) fn normalize(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
 }
 
 fn invalid(error: serde_json::Error) -> ChuckError {

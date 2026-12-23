@@ -229,14 +229,18 @@ pub fn get_opened_file(app: tauri::AppHandle) -> Option<String> {
     state.0.lock().ok()?.take()
 }
 
-/// Data packages can't be exported as DwC-A, so only enable that menu item for
-/// formats that can
+/// Archives get exported in their own format, so make the menu item say which
 #[cfg(desktop)]
 fn update_export_menu(app: &tauri::AppHandle, info: &ArchiveInfo) {
-    if let Some(item) = app.try_state::<crate::ExportDwcaItem>()
-        && let Err(e) = item.0.set_enabled(info.format == ArchiveFormat::DwcA) {
+    if let Some(item) = app.try_state::<crate::ExportArchiveItem>() {
+        let text = match info.format {
+            ArchiveFormat::DwcA => "DarwinCore Archive...",
+            ArchiveFormat::DwcDp => "Darwin Core Data Package...",
+        };
+        if let Err(e) = item.0.set_text(text) {
             log::warn!("Failed to update the export menu: {e}");
         }
+    }
 }
 
 fn set_archive_window_title(window: &tauri::WebviewWindow, info: &ArchiveInfo) {

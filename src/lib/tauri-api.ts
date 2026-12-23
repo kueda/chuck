@@ -197,11 +197,11 @@ export async function exportKml(
   return invoke('export_kml', { searchParams, path });
 }
 
-export async function exportDwca(
+export async function exportArchive(
   searchParams: SearchParams,
   path: string,
 ): Promise<void> {
-  return invoke('export_dwca', { searchParams, path });
+  return invoke('export_archive', { searchParams, path });
 }
 
 export async function exportGroupsCsv(

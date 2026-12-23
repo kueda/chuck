@@ -1,10 +1,15 @@
 mod csv;
+mod data_package;
 mod dwca;
 mod groups;
 mod kml;
 mod table;
+mod zip_file;
+
+use std::path::Path;
 
 use crate::commands::archive::get_archives_dir;
+use crate::dwca::{Archive, ArchiveFormat};
 use crate::error::Result;
 use crate::search_params::SearchParams;
 
@@ -45,11 +50,19 @@ pub fn export_groups_csv(
     groups::export_groups_csv(app, search_params, field_name, path)
 }
 
+/// Exports to the open archive's own format
 #[tauri::command]
-pub fn export_dwca(
+pub fn export_archive(
     app: tauri::AppHandle,
     search_params: SearchParams,
     path: String,
 ) -> Result<()> {
-    dwca::export_dwca_inner(get_archives_dir(app)?, search_params, path)
+    let archives_dir = get_archives_dir(app)?;
+    let archive = Archive::current(&archives_dir)?;
+    match archive.format {
+        ArchiveFormat::DwcA => dwca::export_dwca_inner(archives_dir, search_params, path),
+        ArchiveFormat::DwcDp => {
+            data_package::export_data_package(&archive, &search_params, Path::new(&path))
+        }
+    }
 }

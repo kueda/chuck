@@ -6,7 +6,8 @@ A desktop application for browsing biodiversity occurrences in [DarwinCore Archi
 * view occurrences in Darwin Core Data Packages that have an `occurrence` table
 * filter occurrences by most of the available fields
 * view archive metadata files (eml.xml, metadata.xml, and datapackage.json)
-* create DarwinCore Archives from iNaturalist records, with
+* export filtered occurrences as CSV, KML, or an archive in the format of the original
+* create DarwinCore Archives or Data Packages from iNaturalist records, with
   * date filtering
   * user filtering
   * embedded photos

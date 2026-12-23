@@ -43,9 +43,6 @@ pub enum ChuckError {
     #[error("Invalid Darwin Core Data Package: {0}")]
     InvalidDataPackage(String),
 
-    #[error("Exporting a Darwin Core Data Package as a DarwinCore Archive isn't supported")]
-    DataPackageToDwcaExport,
-
     #[error("Invalid file name in path: {0}")]
     InvalidFileName(PathBuf),
 

@@ -25,10 +25,10 @@ struct OpenedFile(Mutex<Option<String>>);
 /// means we only pay that cost once instead of on every photo request.
 pub(crate) struct ZipState(pub Mutex<Option<zip::ZipArchive<std::fs::File>>>);
 
-/// The native menu item for exporting a DwC-A, which isn't available for every
-/// kind of archive
+/// The native menu item for exporting an archive, named after the format of the
+/// one that's open
 #[cfg(desktop)]
-pub(crate) struct ExportDwcaItem(pub tauri::menu::MenuItem<tauri::Wry>);
+pub(crate) struct ExportArchiveItem(pub tauri::menu::MenuItem<tauri::Wry>);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -82,7 +82,7 @@ pub fn run() {
             commands::inat_auth::inat_get_jwt,
             commands::export::export_csv,
             commands::export::export_kml,
-            commands::export::export_dwca,
+            commands::export::export_archive,
             commands::export::export_groups_csv,
             basemap::commands::list_basemaps,
             basemap::commands::download_basemap,
@@ -111,13 +111,13 @@ pub fn run() {
 
             let export_csv_item = MenuItemBuilder::with_id("export-csv", "CSV...").build(app)?;
             let export_kml_item = MenuItemBuilder::with_id("export-kml", "KML...").build(app)?;
-            let export_dwca_item =
-                MenuItemBuilder::with_id("export-dwca", "DarwinCore Archive...").build(app)?;
-            app.manage(ExportDwcaItem(export_dwca_item.clone()));
+            let export_archive_item =
+                MenuItemBuilder::with_id("export-archive", "DarwinCore Archive...").build(app)?;
+            app.manage(ExportArchiveItem(export_archive_item.clone()));
             let export_submenu = SubmenuBuilder::new(app, "Export occurrences")
                 .item(&export_csv_item)
                 .item(&export_kml_item)
-                .item(&export_dwca_item)
+                .item(&export_archive_item)
                 .build()?;
 
             let download_item = MenuItemBuilder::with_id(
@@ -308,8 +308,8 @@ pub fn run() {
                     app.emit("menu-export-csv", ()).unwrap();
                 } else if event.id() == "export-kml" {
                     app.emit("menu-export-kml", ()).unwrap();
-                } else if event.id() == "export-dwca" {
-                    app.emit("menu-export-dwca", ()).unwrap();
+                } else if event.id() == "export-archive" {
+                    app.emit("menu-export-archive", ()).unwrap();
                 } else if event.id() == "show-logs" {
                     app.emit("menu-show-logs", ()).unwrap();
                 } else if event.id() == "show-metadata" {

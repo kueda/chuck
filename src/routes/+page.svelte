@@ -24,8 +24,8 @@ import LogDrawer from '$lib/components/LogDrawer.svelte';
 import ViewSwitcher from '$lib/components/ViewSwitcher.svelte';
 import {
   currentArchive,
+  exportArchive,
   exportCsv,
-  exportDwca,
   exportKml,
   getCurrentWebview,
   getOpenedFile,
@@ -35,7 +35,11 @@ import {
   showOpenDialog,
   showSaveDialog,
 } from '$lib/tauri-api';
-import type { ArchiveInfo, Occurrence } from '$lib/types/archive';
+import {
+  ARCHIVE_FORMAT_NAMES,
+  type ArchiveInfo,
+  type Occurrence,
+} from '$lib/types/archive';
 import type { SearchParams } from '$lib/utils/filterCategories';
 import {
   getColumnPreferences,
@@ -411,13 +415,16 @@ async function handleExportKml() {
   await exportKml(searchParams, path as string);
 }
 
-async function handleExportDwca() {
+async function handleExportArchive() {
+  if (!archive) return;
   const path = await showSaveDialog({
     defaultPath: 'occurrences.zip',
-    filters: [{ name: 'DarwinCore Archive', extensions: ['zip'] }],
+    filters: [
+      { name: ARCHIVE_FORMAT_NAMES[archive.format], extensions: ['zip'] },
+    ],
   });
   if (!path) return;
-  await exportDwca(searchParams, path as string);
+  await exportArchive(searchParams, path as string);
 }
 
 onMount(() => {
@@ -450,9 +457,9 @@ onMount(() => {
     unlistenExportKml = fn;
   });
 
-  let unlistenExportDwca: (() => void) | undefined;
-  listen('menu-export-dwca', handleExportDwca).then((fn) => {
-    unlistenExportDwca = fn;
+  let unlistenExportArchive: (() => void) | undefined;
+  listen('menu-export-archive', handleExportArchive).then((fn) => {
+    unlistenExportArchive = fn;
   });
 
   let unlistenShowLogs: (() => void) | undefined;
@@ -550,7 +557,7 @@ onMount(() => {
     unlistenMenu?.();
     unlistenExportCsv?.();
     unlistenExportKml?.();
-    unlistenExportDwca?.();
+    unlistenExportArchive?.();
     unlistenShowLogs?.();
     unlistenFileOpen?.();
     unlistenProgress?.();
@@ -684,8 +691,8 @@ onMount(() => {
                   case 'kml':
                     handleExportKml();
                     break;
-                  case 'dwca':
-                    handleExportDwca();
+                  case 'archive':
+                    handleExportArchive();
                     break;
                   default:
                     handleExportCsv();
@@ -711,14 +718,12 @@ onMount(() => {
                           KML
                         </Menu.ItemText>
                       </Menu.Item>
-                      {#if archive.format === 'dwca'}
-                        <Menu.Item value="dwca" title="DarwinCore Archive">
-                          <Menu.ItemText class="flex flex-row gap-1 items-center">
-                            <Package size={16} />
-                            DwC-A
-                          </Menu.ItemText>
-                        </Menu.Item>
-                      {/if}
+                      <Menu.Item value="archive" title={ARCHIVE_FORMAT_NAMES[archive.format]}>
+                        <Menu.ItemText class="flex flex-row gap-1 items-center">
+                          <Package size={16} />
+                          {archive.format === 'dwca' ? 'DwC-A' : 'DwC-DP'}
+                        </Menu.ItemText>
+                      </Menu.Item>
                     </Menu.Content>
                   </Menu.Positioner>
                 </Portal>
