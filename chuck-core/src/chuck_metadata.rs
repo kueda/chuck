@@ -1,8 +1,23 @@
 use serde::{Deserialize, Serialize};
 
+use crate::{ArchiveFormat, DwcaExtension};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChuckMetadata {
     pub inat_query: Option<String>,
+    /// What was chosen for a data package, which can't be told from its tables
+    /// because it always has an identification table
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extensions: Option<Vec<DwcaExtension>>,
+}
+
+impl ChuckMetadata {
+    pub fn new(inat_query: &str, format: ArchiveFormat, extensions: &[DwcaExtension]) -> Self {
+        Self {
+            inat_query: Some(inat_query.to_string()),
+            extensions: (format == ArchiveFormat::DwcDp).then(|| extensions.to_vec()),
+        }
+    }
 }
 
 /// Read Chuck-specific metadata from a DwC-A ZIP archive.

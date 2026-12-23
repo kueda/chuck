@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use chuck_core::ArchiveFormat;
+
 use crate::search_params::SearchParams;
 use crate::db::Database;
 use crate::dwca::{DataPackage, DESCRIPTOR_FILENAME};
@@ -68,16 +70,6 @@ struct ZipFileInfo {
     is_dir: bool,
     #[cfg(unix)]
     unix_mode: Option<u32>,
-}
-
-/// The two ways of packaging Darwin Core data that Chuck reads
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ArchiveFormat {
-    /// Darwin Core Archive, described by meta.xml
-    DwcA,
-    /// Darwin Core Data Package, described by datapackage.json
-    DwcDp,
 }
 
 /// Represents a Darwin Core Archive or Data Package

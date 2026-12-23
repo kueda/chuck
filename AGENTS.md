@@ -1,7 +1,7 @@
 # Architecture
 
 Chuck is a desktop app for browsing biodiversity data in DarwinCore Archive
-(DwC-A) or Darwin Core Data Package (DwC-DP) format and creating DwC-A exports
+(DwC-A) or Darwin Core Data Package (DwC-DP) format and creating either
 from iNaturalist.
 
 ## Tech Stack
@@ -37,6 +37,7 @@ chuck-core/                 # Shared Rust library
     auth/                   # OAuth2, token storage (file/keyring)
     api/                    # iNat API client with rate limiting
     downloader.rs           # Photo/metadata download orchestration
+    archive_format.rs       # ArchiveFormat enum (DwcA, DwcDp)
     dwca_extension.rs       # Extension enum (SimpleMultimedia, Audiovisual, etc.)
 chuck-cli/                  # CLI tool
   src/
@@ -52,7 +53,8 @@ chuck-cli/                  # CLI tool
 3. Results rendered in Table/Cards/Map/Groups views with virtualized scrolling
 4. Occurrence detail: `get_occurrence()` loads extensions (multimedia, IDs, comments)
 5. Photos: lazy-extracted from archive on demand, cached in app local data
-6. iNat download: fetch from iNat API → build DwC-A (CSVs + meta.xml) → ZIP
+6. iNat download: fetch from iNat API → build DwC-A (CSVs + meta.xml)
+   or DwC-DP (CSVs + datapackage.json) → ZIP
 
 ## Key Types
 - **Rust:** `Occurrence`, `Multimedia`, `Identification`, `Comment`

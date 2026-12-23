@@ -1,9 +1,15 @@
 import type { SearchParams } from '$lib/utils/filterCategories';
 
+export type ArchiveFormat = 'dwca' | 'dwcdp';
+
+export const ARCHIVE_FORMAT_NAMES: Record<ArchiveFormat, string> = {
+  dwca: 'Darwin Core Archive',
+  dwcdp: 'Darwin Core Data Package',
+};
+
 export interface ArchiveInfo {
   name: string;
-  /** Darwin Core Archive or Darwin Core Data Package */
-  format: 'dwca' | 'dwcdp';
+  format: ArchiveFormat;
   coreCount: number;
   coreIdColumn: string;
   availableColumns: (keyof SearchParams)[];
@@ -70,6 +76,8 @@ export interface Audiovisual {
 
 export interface Identification {
   occurrenceID: string;
+  /** Only in data packages */
+  isAcceptedIdentification?: string | null;
   identificationID?: string | null;
   identifiedBy?: string | null;
   identifiedByID?: string | null;

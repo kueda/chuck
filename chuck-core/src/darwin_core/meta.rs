@@ -7,7 +7,10 @@ use crate::darwin_core::{
     multimedia::Multimedia,
     occurrence::Occurrence,
 };
+use crate::ArchiveFormat;
 use chrono::Utc;
+
+pub(super) const DATA_PACKAGE_TITLE: &str = "Chuck Darwin Core Data Package";
 
 /// Metadata for the DarwinCore Archive
 #[derive(Debug, Clone, Default)]
@@ -100,7 +103,11 @@ pub fn generate_meta_xml(enabled_extensions: &[crate::DwcaExtension]) -> String 
 
 // TODO: allow user to specify options like org name, contact info, license, etc
 /// Generates an EML (Ecological Metadata Language) file for the archive
-pub fn generate_eml(metadata: &Metadata) -> String {
+pub fn generate_eml(metadata: &Metadata, format: ArchiveFormat) -> String {
+    let title = match format {
+        ArchiveFormat::DwcA => "Chuck DarwinCore Archive",
+        ArchiveFormat::DwcDp => DATA_PACKAGE_TITLE,
+    };
     let now = Utc::now().format("%Y-%m-%d").to_string();
     let package_id =
         format!("darwincore-archive-{}", Utc::now().format("%Y%m%d%H%M%S"));
@@ -114,7 +121,7 @@ pub fn generate_eml(metadata: &Metadata) -> String {
   system="http://gbif.org"
   scope="system">
   <dataset>
-    <title>Chuck DarwinCore Archive</title>
+    <title>{title}</title>
     <creator>
       <organizationName>Chuck</organizationName>
     </creator>

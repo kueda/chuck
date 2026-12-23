@@ -1,5 +1,5 @@
 # Chuck
-A desktop application for browsing biodiversity occurrences in [DarwinCore Archives](https://en.wikipedia.org/wiki/Darwin_Core_Archive) (DwC-A) and [Darwin Core Data Packages](https://dwc.tdwg.org/dp/) (DwC-DP), with an added option to create DwC-As from iNaturalist.
+A desktop application for browsing biodiversity occurrences in [DarwinCore Archives](https://en.wikipedia.org/wiki/Darwin_Core_Archive) (DwC-A) and [Darwin Core Data Packages](https://dwc.tdwg.org/dp/) (DwC-DP), with an added option to create either from iNaturalist.
 
 ## Features
 * view occurrences in DarwinCore Archives with occurrence cores, including tabular, image, and map views
@@ -11,7 +11,7 @@ A desktop application for browsing biodiversity occurrences in [DarwinCore Archi
   * user filtering
   * embedded photos
   * authentication so you can include coordinates you have permission to see
-  * CLI (e.g. `cargo run -p chuck-cli -- obs --user kueda --d1 2026-01-01 --d2 2026-02-01 --format dwc`)
+  * CLI (e.g. `cargo run -p chuck-cli -- obs --user kueda --d1 2026-01-01 --d2 2026-02-01 --format dwc`, or `--format dwc-dp` for a data package)
 
 ## Status
 

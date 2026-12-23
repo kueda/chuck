@@ -1,5 +1,6 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use chuck_core::auth::TokenStorage;
+use chuck_core::ArchiveFormat;
 use std::io::Write;
 
 mod commands;
@@ -24,6 +25,19 @@ enum OutputFormat {
     Csv,
     /// DarwinCore Archive
     Dwc,
+    /// Darwin Core Data Package
+    DwcDp,
+}
+
+impl OutputFormat {
+    /// None if this isn't a kind of archive
+    fn archive_format(&self) -> Option<ArchiveFormat> {
+        match self {
+            Self::Csv => None,
+            Self::Dwc => Some(ArchiveFormat::DwcA),
+            Self::DwcDp => Some(ArchiveFormat::DwcDp),
+        }
+    }
 }
 
 
@@ -104,25 +118,25 @@ enum Commands {
         )]
         url: Option<String>,
 
-        /// Path to write CSV if format is csv, path of DarwinCore Archive if
-        /// format is dwc
+        /// Path to write CSV if format is csv, path of the archive if format is
+        /// dwc or dwc-dp
         #[arg(long)]
         file: Option<String>,
 
         /// Update an existing archive or CSV with recently changed observations.
-        /// Requires --file. For --format dwc, reads filter params from the archive
-        /// and errors if any filter args are also provided.
+        /// Requires --file. For archives, reads filter params from the archive,
+        /// keeps its format, and errors if any filter args are also provided.
         #[arg(long)]
         update: bool,
 
-        /// Fetch photos and include in a DarwinCore Archive
+        /// Fetch photos and include in the archive
         #[arg(long)]
         fetch_media: bool,
 
         #[arg(long, value_enum, default_value_t = OutputFormat::default())]
         format: OutputFormat,
 
-        /// DarwinCore extenions to include when format is dwc
+        /// DarwinCore extensions to include when format is dwc or dwc-dp
         #[arg(long = "dwc-ext", value_enum)]
         dwc_extensions: Vec<DwcExtension>,
     },

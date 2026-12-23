@@ -17,7 +17,11 @@ import {
   open as tauriOpen,
   save as tauriSave,
 } from '@tauri-apps/plugin-dialog';
-import type { ArchiveInfo, SearchResult } from '$lib/types/archive';
+import type {
+  ArchiveFormat,
+  ArchiveInfo,
+  SearchResult,
+} from '$lib/types/archive';
 import type { SearchParams } from '$lib/utils/filterCategories';
 
 // Interface for mock Tauri object used in tests
@@ -221,6 +225,7 @@ export async function aggregateByField(
 }
 
 export interface ChuckArchiveInfo {
+  format: ArchiveFormat;
   inat_query: string | null;
   extensions: string[];
   has_media: boolean;
@@ -285,6 +290,7 @@ export interface GenerateParams {
   url_params: string | null;
   fetch_media: boolean;
   extensions: string[];
+  format: ArchiveFormat;
 }
 
 export async function generateInatArchive(

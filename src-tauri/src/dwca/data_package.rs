@@ -11,8 +11,18 @@ use crate::error::{ChuckError, Result};
 pub(crate) const DESCRIPTOR_FILENAME: &str = "datapackage.json";
 
 /// Tables Chuck reads. Packages can have many others, which are ignored.
-const SUPPORTED_RESOURCES: [&str; 5] =
-    ["occurrence", "event", "identification", "media", "occurrence-media"];
+const SUPPORTED_RESOURCES: [&str; 9] = [
+    "occurrence",
+    "event",
+    "identification",
+    "media",
+    "occurrence-media",
+    "occurrence-assertion",
+    "usage-policy",
+    "event-usage-policy",
+    // Not part of DwC-DP, but Chuck writes it
+    "comment",
+];
 
 /// The parts of a `datapackage.json` that Chuck uses
 #[derive(Debug)]
@@ -691,6 +701,131 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["sex"], "male; probably");
         assert_eq!(rows[1]["id"], "o2");
+    }
+
+    #[test]
+    fn test_reads_licenses_captivity_and_comments() {
+        let descriptor = bare_descriptor(&[
+            ("event", "event.csv"),
+            ("occurrence", "occurrence.csv"),
+            ("usage-policy", "usage-policy.csv"),
+            ("event-usage-policy", "event-usage-policy.csv"),
+            ("occurrence-assertion", "occurrence-assertion.csv"),
+            ("comment", "comment.csv"),
+        ]);
+        let archive = Package::new(&[
+            ("datapackage.json", &descriptor),
+            ("event.csv", "event_pk\ne1\ne2\n"),
+            ("occurrence.csv", "occurrence_pk,event_fk\no1,e1\no2,e2\n"),
+            ("usage-policy.csv", "usagePolicy_pk,license\np1,cc-by\np2,cc0\n"),
+            ("event-usage-policy.csv", "event_fk,usagePolicy_fk\ne1,p1\ne1,p2\n"),
+            (
+                "occurrence-assertion.csv",
+                "occurrence_fk,assertionType,assertionValue\n\
+                 o1,wing length,12\no1,captive,true\no2,wing length,13\n",
+            ),
+            ("comment.csv", "occurrence_fk,text,author\no1,Nice,kim\no1,Thanks,jo\n"),
+        ])
+        .into_archive();
+
+        let rows = rows(&archive);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["license"], "cc-by | cc0");
+        assert_eq!(rows[1]["license"], serde_json::Value::Null);
+        let occurrence = archive.get_occurrence("o1").unwrap();
+        assert_eq!(occurrence["captive"], true);
+        assert_eq!(occurrence["comments"][0]["text"], "Nice");
+        assert_eq!(occurrence["comments"][1]["author"], "jo");
+        assert_eq!(archive.get_occurrence("o2").unwrap()["comments"], serde_json::json!([]));
+    }
+
+    /// A package Chuck writes should look the same as the equivalent DwC-A,
+    /// apart from what data packages have no place for
+    #[tokio::test]
+    async fn test_reads_what_chuck_writes() {
+        use chuck_core::darwin_core::{ArchiveBuilder, Metadata, Occurrence};
+        use chuck_core::downloader::{
+            convert_to_comments, convert_to_identifications, convert_to_photo_multimedia,
+        };
+        use chuck_core::{ArchiveFormat, DwcaExtension};
+
+        let observation: inaturalist::models::Observation =
+            serde_json::from_value(serde_json::json!({
+                "id": 1,
+                "taxon": {"id": 3, "name": "Aus bus", "rank": "species", "ancestor_ids": [2, 3]},
+                "user": {"id": 5, "login": "kim"},
+                "observed_on": "2026-01-02",
+                "description": "One\ntwo, \"three\"",
+                "geojson": {"type": "Point", "coordinates": [-122.5, 37.5]},
+                "public_positional_accuracy": 10,
+                "license_code": "cc-by",
+                "captive": true,
+                "photos": [{"id": 7, "url": "https://example.org/square.jpg"}],
+                "identifications": [{"id": 8, "taxon": {"id": 3, "name": "Aus bus"}}],
+                "comments": [{"id": 9, "body": "Nice"}],
+            }))
+            .unwrap();
+        let taxa = serde_json::from_value(serde_json::json!({
+            "2": {"id": 2, "name": "Animalia", "rank": "kingdom"},
+            "3": {"id": 3, "name": "Aus bus", "rank": "species"},
+        }))
+        .unwrap();
+        let observations = [observation];
+        let extensions = vec![
+            DwcaExtension::SimpleMultimedia,
+            DwcaExtension::Identifications,
+            DwcaExtension::Comments,
+        ];
+
+        let temp = tempfile::tempdir().unwrap();
+        let mut results = Vec::new();
+        for format in [ArchiveFormat::DwcA, ArchiveFormat::DwcDp] {
+            let path = temp.path().join(format!("{format:?}.zip"));
+            let mut builder = ArchiveBuilder::with_format(
+                format, extensions.clone(), Metadata::default(), &path,
+            )
+            .unwrap();
+            let occurrence = Occurrence::from((&observations[0], &taxa));
+            let id = occurrence.occurrence_id.clone();
+            builder.add_occurrences(&[occurrence]).await.unwrap();
+            let photos = Default::default();
+            builder
+                .add_multimedia(&convert_to_photo_multimedia(&observations, &photos))
+                .await
+                .unwrap();
+            builder
+                .add_identifications(&convert_to_identifications(&observations, &taxa))
+                .await
+                .unwrap();
+            builder.add_comments(&convert_to_comments(&observations)).await.unwrap();
+            builder.build().await.unwrap();
+
+            let base_dir = temp.path().join(format!("{format:?}"));
+            let archive = Archive::open(&path, &base_dir, |_| {}).unwrap();
+            assert_eq!(archive.format, format);
+            results.push(archive.get_occurrence(&id).unwrap());
+        }
+
+        let [dwca, dwcdp] = &results[..] else { panic!("expected two results") };
+        for (key, value) in dwca {
+            match key.as_str() {
+                "basisOfRecord" | "taxonomicStatus" | "modified" => {
+                    assert!(!dwcdp.contains_key(key))
+                }
+                "multimedia" | "identifications" | "comments" => {}
+                _ => assert_eq!(dwcdp.get(key), Some(value), "{key} differs"),
+            }
+        }
+        for key in ["type", "identifier", "references", "license", "rightsHolder"] {
+            assert_eq!(dwcdp["multimedia"][0][key], dwca["multimedia"][0][key]);
+        }
+        for key in ["identifier", "text"] {
+            assert_eq!(dwcdp["comments"][0][key], dwca["comments"][0][key]);
+        }
+        let identifications = dwcdp["identifications"].as_array().unwrap();
+        assert_eq!(identifications.len(), 2);
+        assert_eq!(identifications[0]["isAcceptedIdentification"], "true");
+        assert_eq!(identifications[1]["scientificName"], "Aus bus");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mockArchive } from './fixtures/archive-data';
+import { mockArchive, mockSearchResult } from './fixtures/archive-data';
 import { openArchive, setupMockTauri, waitForAppReady } from './helpers/setup';
 
 const dataPackage = JSON.stringify({
@@ -35,6 +35,37 @@ test.describe('Darwin Core Data Packages', () => {
     await page.getByRole('button', { name: 'Export' }).click();
     await expect(page.getByRole('menuitem', { name: 'CSV' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'DwC-A' })).toBeHidden();
+  });
+
+  test('marks accepted identifications', async ({ page }) => {
+    const [occurrence, ...others] = mockSearchResult.results;
+    await setupMockTauri(page, {
+      archive: { ...mockArchive, format: 'dwcdp' },
+      dataPackage,
+      searchResult: {
+        ...mockSearchResult,
+        results: [
+          {
+            ...occurrence,
+            identifications: [
+              {
+                occurrenceID: '1',
+                scientificName: 'Aus bus',
+                isAcceptedIdentification: 'true',
+              },
+              { occurrenceID: '1', scientificName: 'Cus dus' },
+            ],
+          },
+          ...others,
+        ],
+      },
+    });
+    await page.goto('/');
+    await waitForAppReady(page);
+    await openArchive(page);
+    await page.waitForSelector('.table-cell:has-text("TEST-001")');
+    await page.locator('main .occurrence-item').first().click();
+    await expect(page.getByText('Accepted', { exact: true })).toHaveCount(1);
   });
 
   test('shows datapackage.json in the metadata viewer', async ({ page }) => {

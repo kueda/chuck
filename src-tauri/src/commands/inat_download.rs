@@ -5,6 +5,8 @@ use tauri::{AppHandle, Emitter, State};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 
+use crate::dwca::ArchiveFormat;
+
 #[derive(Debug, Deserialize)]
 pub struct CountParams {
     taxon_id: Option<i32>,
@@ -167,6 +169,7 @@ pub struct GenerateParams {
     fetch_media: bool,
     extensions: Vec<String>,
     url_params: Option<String>,
+    format: ArchiveFormat,
 }
 
 // Global cancellation flag
@@ -201,8 +204,8 @@ pub async fn generate_inat_archive(
     let api_params = build_api_params_from_generate(&params);
 
     log::info!(
-        "generate_inat_archive: output={}, fetch_media={}, extensions={:?}",
-        params.output_path, params.fetch_media, params.extensions
+        "generate_inat_archive: output={}, format={:?}, fetch_media={}, extensions={:?}",
+        params.output_path, params.format, params.fetch_media, params.extensions
     );
 
     // Emit building message
@@ -217,7 +220,8 @@ pub async fn generate_inat_archive(
     };
 
     // Create downloader with JWT for authenticated requests
-    let downloader = Downloader::new(api_params, extensions, params.fetch_media, jwt);
+    let downloader = Downloader::new(api_params, extensions, params.fetch_media, jwt)
+        .format(params.format);
 
     // Create progress callback
     let app_clone = app.clone();
@@ -289,6 +293,7 @@ pub async fn parse_inat_url(url: String) -> Result<ParsedInatUrl, String> {
 
 #[derive(Debug, Serialize)]
 pub struct ChuckArchiveInfo {
+    format: ArchiveFormat,
     inat_query: Option<String>,
     extensions: Vec<String>,
     has_media: bool,
@@ -304,6 +309,7 @@ pub async fn read_chuck_archive_info(path: String) -> Result<ChuckArchiveInfo, S
     let extensions: Vec<String> = preview.extensions.iter().map(|e| format!("{e:?}")).collect();
     let file_size_bytes = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
     Ok(ChuckArchiveInfo {
+        format: preview.format,
         inat_query: preview.inat_query,
         extensions,
         has_media: preview.has_media,

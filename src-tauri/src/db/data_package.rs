@@ -84,6 +84,10 @@ pub(super) fn create_tables(
     let identification = create_view(conn, package, storage_dir, "identification")?;
     let media = create_view(conn, package, storage_dir, "media")?;
     let occurrence_media = create_view(conn, package, storage_dir, "occurrence-media")?;
+    let assertion = create_view(conn, package, storage_dir, "occurrence-assertion")?;
+    let policy = create_view(conn, package, storage_dir, "usage-policy")?;
+    let event_policy = create_view(conn, package, storage_dir, "event-usage-policy")?;
+    let comment = create_view(conn, package, storage_dir, "comment")?;
 
     let occurrence_key =
         occurrence.primary_key(&["occurrence_pk", "occurrenceID"]).ok_or_else(|| {
@@ -113,12 +117,23 @@ pub(super) fn create_tables(
             core_id,
         )?;
     }
+    if let Some(comment) = &comment {
+        create_comments(conn, &occurrence, occurrence_key, comment, core_id)?;
+    }
+    let mut details = Vec::new();
+    if let Some(assertion) = &assertion {
+        details.extend(captive_detail(&occurrence, occurrence_key, assertion));
+    }
+    if let (Some(event), Some(event_policy), Some(policy)) = (&event, &event_policy, &policy) {
+        details.extend(license_detail(event, event_policy, policy));
+    }
     create_occurrences(
         conn,
         &occurrence,
         occurrence_key,
         event.as_ref(),
         &accepted_columns,
+        details,
         core_id,
     )?;
     Ok(core_id.to_string())
@@ -368,15 +383,97 @@ fn create_identifications(
         .collect())
 }
 
-/// Creates the occurrences table by adding each occurrence's event and accepted
-/// identification to it. Where tables share a column, the occurrence's value
-/// comes first, then the event's, then the identification's.
+fn create_comments(
+    conn: &Connection,
+    occurrence: &Table,
+    occurrence_key: &str,
+    comment: &Table,
+    core_id: &str,
+) -> Result<()> {
+    let Some((from, to)) =
+        comment.link(occurrence, &["occurrence_fk", "occurrenceID"], Some(occurrence_key))
+    else {
+        return Ok(());
+    };
+    let columns: String = comment
+        .columns
+        .iter()
+        .filter(|c| !is_key(c) && normalize(c) != normalize(core_id))
+        .map(|c| format!(", c.{}", quote(c)))
+        .collect();
+    conn.execute(
+        &format!(
+            "CREATE TABLE comments AS SELECT o.{} AS {}{columns} \
+             FROM {} c JOIN {} o ON c.{from} = o.{to} ORDER BY c.dp_row",
+            quote(occurrence_key),
+            quote(core_id),
+            comment.view,
+            occurrence.view,
+        ),
+        [],
+    )?;
+    Ok(())
+}
+
+/// An occurrence column that comes from a table with many rows per occurrence
+struct Detail {
+    column: &'static str,
+    /// A query for `detail_key` and `detail_value`, with one row per key
+    query: String,
+    /// The table that has the key, by its alias in the query for occurrences,
+    /// and the key's column
+    key: (&'static str, String),
+}
+
+/// Finds out if occurrences were captive, which iNaturalist data has assertions
+/// about
+fn captive_detail(occurrence: &Table, occurrence_key: &str, assertion: &Table) -> Option<Detail> {
+    let (from, to) =
+        assertion.link(occurrence, &["occurrence_fk", "occurrenceID"], Some(occurrence_key))?;
+    Some(Detail {
+        column: "captive",
+        query: format!(
+            "SELECT {from} AS detail_key, ANY_VALUE({}) AS detail_value FROM {} \
+             WHERE LOWER({}) = 'captive' GROUP BY {from}",
+            quote(assertion.column("assertionValue")?),
+            assertion.view,
+            quote(assertion.column("assertionType")?),
+        ),
+        key: ("o", to),
+    })
+}
+
+fn license_detail(event: &Table, event_policy: &Table, policy: &Table) -> Option<Detail> {
+    let (to_event, event_ref) =
+        event_policy.link(event, &["event_fk", "eventID"], event.primary_key(&["event_pk"]))?;
+    let (to_policy, policy_ref) = event_policy.link(
+        policy,
+        &["usagePolicy_fk", "usagePolicyID"],
+        policy.primary_key(&["usagePolicy_pk", "usagePolicyID"]),
+    )?;
+    let license = quote(policy.column("license")?);
+    Some(Detail {
+        column: "license",
+        query: format!(
+            "SELECT ep.{to_event} AS detail_key, \
+             STRING_AGG(DISTINCT p.{license}, ' | ' ORDER BY p.{license}) AS detail_value \
+             FROM {} ep JOIN {} p ON ep.{to_policy} = p.{policy_ref} GROUP BY ep.{to_event}",
+            event_policy.view, policy.view,
+        ),
+        key: ("e", event_ref),
+    })
+}
+
+/// Creates the occurrences table by adding each occurrence's event, accepted
+/// identification, and details to it. Where tables share a column, the occurrence's value
+/// comes first, then the event's, then the identification's, then the detail's.
 fn create_occurrences(
     conn: &Connection,
     occurrence: &Table,
     occurrence_key: &str,
     event: Option<&Table>,
     accepted_columns: &[String],
+    details: Vec<Detail>,
     core_id: &str,
 ) -> Result<()> {
     let event_link = event.and_then(|event| {
@@ -402,6 +499,19 @@ fn create_occurrences(
             Vec::new()
         });
         sources.push(format!("{alias}.{}", quote(column)));
+    }
+    let details: Vec<Detail> = details
+        .into_iter()
+        .filter(|detail| detail.key.0 != "e" || event_link.is_some())
+        .collect();
+    for (i, detail) in details.iter().enumerate() {
+        values
+            .entry(detail.column.to_lowercase())
+            .or_insert_with(|| {
+                order.push(detail.column);
+                Vec::new()
+            })
+            .push(format!("d{i}.detail_value"));
     }
     let select: String = order
         .iter()
@@ -436,6 +546,9 @@ fn create_occurrences(
             quote(occurrence_key),
             quote(core_id),
         ));
+    }
+    for (i, Detail { query, key: (alias, key), .. }) in details.iter().enumerate() {
+        joins.push_str(&format!(" LEFT JOIN ({query}) d{i} ON {alias}.{key} = d{i}.detail_key"));
     }
     conn.execute(
         &format!(

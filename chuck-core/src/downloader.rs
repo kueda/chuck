@@ -1,5 +1,5 @@
 use inaturalist::apis::observations_api;
-use crate::DwcaExtension;
+use crate::{ArchiveFormat, DwcaExtension};
 use crate::darwin_core::Metadata;
 
 /// Progress information for download operations
@@ -39,6 +39,7 @@ pub struct Downloader {
     params: observations_api::ObservationsGetParams,
     extensions: Vec<DwcaExtension>,
     fetch_media: bool,
+    format: ArchiveFormat,
     metadata: Metadata,
     config: Option<inaturalist::apis::configuration::Configuration>,
     jwt: Option<String>,
@@ -93,10 +94,17 @@ impl Downloader {
             params,
             extensions,
             fetch_media,
+            format: ArchiveFormat::default(),
             metadata,
             config,
             jwt,
         }
+    }
+
+    /// Sets what format to write, which is a DarwinCore Archive by default
+    pub fn format(mut self, format: ArchiveFormat) -> Self {
+        self.format = format;
+        self
     }
 
     /// Execute the download and build the archive
@@ -114,7 +122,8 @@ impl Downloader {
 
         // Pass the output path directly so the builder opens the ZIP immediately and
         // places temp files on the same filesystem (avoids Linux tmpfs exhaustion).
-        let mut archive = ArchiveBuilder::new(
+        let mut archive = ArchiveBuilder::with_format(
+            self.format,
             self.extensions.clone(),
             self.metadata.clone(),
             std::path::Path::new(output_path),

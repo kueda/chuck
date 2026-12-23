@@ -5,6 +5,10 @@ import Markup from '$lib/components/Markup.svelte';
 import Taxon from '$lib/components/Taxon.svelte';
 
 const { identification: ident } = $props();
+
+const accepted = $derived(
+  ident.isAcceptedIdentification?.toLowerCase() === 'true',
+);
 </script>
 
 {#snippet uriLabel(uri: string)}
@@ -32,11 +36,15 @@ const { identification: ident } = $props();
     {/if}
   {/snippet}
   {#snippet footer()}
-    {#if ident.identificationVerificationStatus
+    {#if accepted
+      || ident.identificationVerificationStatus
       || (Object.keys(ident).includes('identificationCurrent')
         && !ident.identificationCurrent)
     }
       <footer class="p-2 flex justify-between text-xs">
+        {#if accepted}
+          <div class="badge preset-filled-success-500">Accepted</div>
+        {/if}
         {#if ident.identificationVerificationStatus === "https://www.inaturalist.org/terminology/supporting"}
           <div class="badge preset-filled-success-50-950">
             {@render uriLabel(ident.identificationVerificationStatus)}

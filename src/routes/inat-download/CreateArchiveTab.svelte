@@ -1,5 +1,6 @@
 <script lang="ts">
 import { SegmentedControl } from '@skeletonlabs/skeleton-svelte';
+import { ExternalLink } from 'lucide-svelte';
 import InatPlaceChooser from '$lib/components/InatPlaceChooser.svelte';
 import InatTaxonChooser from '$lib/components/InatTaxonChooser.svelte';
 import InatUserChooser from '$lib/components/InatUserChooser.svelte';
@@ -12,6 +13,7 @@ import {
   parseInatUrl,
   showSaveDialog,
 } from '$lib/tauri-api';
+import { ARCHIVE_FORMAT_NAMES, type ArchiveFormat } from '$lib/types/archive';
 import ExtensionCheckbox from './ExtensionCheckbox.svelte';
 import {
   BYTES_PER_OBSERVATION,
@@ -50,6 +52,7 @@ let observedD2 = $state<string>(new Date().toDateString());
 let createdDateRange = $state<'all' | 'custom'>('all');
 let createdD1 = $state<string>('2000-01-01');
 let createdD2 = $state<string>(new Date().toDateString());
+let format = $state<ArchiveFormat>('dwca');
 let fetchMedia = $state<boolean>(false);
 let includeSimpleMultimedia = $state<boolean>(true);
 let includeAudiovisual = $state<boolean>(false);
@@ -65,6 +68,19 @@ let mediaEstimateLoading = $state<boolean>(false);
 
 let showLargeDownloadDialog = $state<boolean>(false);
 let pendingDownloadPath = $state<string | null>(null);
+
+const formats: { value: ArchiveFormat; desc: string; url: string }[] = [
+  {
+    value: 'dwca',
+    desc: 'Works with the most software',
+    url: 'https://ipt.gbif.org/manual/en/ipt/latest/dwca-guide',
+  },
+  {
+    value: 'dwcdp',
+    desc: 'Newer standard that less software supports so far',
+    url: 'https://dwc.tdwg.org/dp/',
+  },
+];
 
 const DEBOUNCE_MS = 500;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -201,6 +217,7 @@ function buildGenerateParams(outputPath: string): GenerateParams {
         url_params: effectiveParams || null,
         fetch_media: fetchMedia,
         extensions,
+        format,
       }
     : {
         output_path: outputPath,
@@ -216,13 +233,14 @@ function buildGenerateParams(outputPath: string): GenerateParams {
         url_params: null,
         fetch_media: fetchMedia,
         extensions,
+        format,
       };
 }
 
 async function handleDownload() {
   const filePath = await showSaveDialog({
     defaultPath: 'observations.zip',
-    filters: [{ name: 'Darwin Core Archive', extensions: ['zip'] }],
+    filters: [{ name: ARCHIVE_FORMAT_NAMES[format], extensions: ['zip'] }],
   });
   if (!filePath) return;
   const resolvedPath = Array.isArray(filePath) ? filePath[0] : filePath;
@@ -485,6 +503,28 @@ $effect(() => {
           </div>
         </div>
       </div>
+    </div>
+  </li>
+
+  <li>
+    <h2 class="h4 mb-3">Choose format</h2>
+
+    <div class="mb-6 space-y-2">
+      {#each formats as { value, desc, url } (value)}
+        <label class="flex items-start w-fit space-x-2">
+          <input class="mt-1" type="radio" name="format" {value} bind:group={format} />
+          <div>
+            <p class="flex flex-wrap space-x-2">
+              <span>{ARCHIVE_FORMAT_NAMES[value]}</span>
+              <a class="anchor flex items-center space-x-1" href={url} target="_blank">
+                <span>Docs</span>
+                <ExternalLink size={16} />
+              </a>
+            </p>
+            <p class="text-gray-500">{desc}</p>
+          </div>
+        </label>
+      {/each}
     </div>
   </li>
 </ol>

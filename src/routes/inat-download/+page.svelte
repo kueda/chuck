@@ -15,6 +15,7 @@ import {
   openArchive,
   updateInatArchive,
 } from '$lib/tauri-api';
+import { ARCHIVE_FORMAT_NAMES, type ArchiveFormat } from '$lib/types/archive';
 import CreateArchiveTab from './CreateArchiveTab.svelte';
 import { formatETR } from './format-etr';
 import UpdateArchiveTab from './UpdateArchiveTab.svelte';
@@ -38,6 +39,7 @@ let authStatus = $state<AuthStatus>({ authenticated: false, username: null });
 let authLoading = $state<boolean>(false);
 let authError = $state<string | null>(null);
 
+let archiveFormat = $state<ArchiveFormat>('dwca');
 let showProgress = $state<boolean>(false);
 let progressStage = $state<'active' | 'building' | 'complete' | 'error'>(
   'active',
@@ -172,6 +174,7 @@ function resetProgressState() {
 
 async function handleDownloadStart(filePath: string, params: GenerateParams) {
   completedArchivePath = filePath;
+  archiveFormat = params.format;
   resetProgressState();
   try {
     await generateInatArchive(params);
@@ -182,8 +185,9 @@ async function handleDownloadStart(filePath: string, params: GenerateParams) {
   }
 }
 
-async function handleUpdateStart(path: string) {
+async function handleUpdateStart(path: string, format: ArchiveFormat) {
   completedArchivePath = path;
+  archiveFormat = format;
   resetProgressState();
   try {
     await updateInatArchive(path);
@@ -264,7 +268,7 @@ onMount(() => {
 <div class="p-6 max-w-4xl mx-auto">
   <h1 class="h3 mb-3">Download from iNaturalist</h1>
   <div class="mb-6">
-    <p>Download iNaturalist observations as a DarwinCore Archive you can open in Chuck.</p>
+    <p>Download iNaturalist observations as an archive you can open in Chuck.</p>
   </div>
 
   <!-- Auth Section -->
@@ -332,6 +336,7 @@ onMount(() => {
 
 {#if showProgress}
   <InatProgressOverlay
+    formatName={ARCHIVE_FORMAT_NAMES[archiveFormat]}
     stage={progressStage}
     observationsCurrent={observationsCurrent}
     observationsTotal={observationsTotal}
@@ -354,8 +359,8 @@ onMount(() => {
       </h2>
       <p class="mb-6">
         {pageMode === 'update'
-          ? 'Your Darwin Core Archive has been updated.'
-          : 'Your Darwin Core Archive has been created.'}
+          ? `Your ${ARCHIVE_FORMAT_NAMES[archiveFormat]} has been updated.`
+          : `Your ${ARCHIVE_FORMAT_NAMES[archiveFormat]} has been created.`}
         Would you like to open it in Chuck?
       </p>
       <div class="flex gap-3">

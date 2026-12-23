@@ -192,6 +192,7 @@ impl Database {
         for extension in [
             chuck_core::DwcaExtension::SimpleMultimedia,
             chuck_core::DwcaExtension::Identifications,
+            chuck_core::DwcaExtension::Comments,
         ] {
             if !Self::get_column_names(conn, extension.table_name())?.is_empty() {
                 tables.push((extension, core_id_column.to_string()));
