@@ -2,6 +2,7 @@ mod csv;
 mod dwca;
 mod groups;
 mod kml;
+mod table;
 
 use crate::commands::archive::get_archives_dir;
 use crate::error::Result;

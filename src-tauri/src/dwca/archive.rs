@@ -16,6 +16,7 @@ pub(crate) struct MetaXmlInfo {
     pub core_files: Vec<PathBuf>,
     pub core_id_column: String,
     pub core_delimiter: char,
+    pub core_quote: Option<u8>,
     pub extensions: Vec<ExtensionInfo>,
 }
 
@@ -51,6 +52,14 @@ pub(crate) fn parse_delimiter(attr: Option<&str>) -> char {
     }
 }
 
+/// Parses the `fieldsEnclosedBy` XML attribute value, which is empty when a
+/// file doesn't quote its fields
+pub(crate) fn parse_quote(attr: Option<&str>) -> Option<u8> {
+    match attr {
+        Some(s) => s.bytes().next(),
+        None => Some(b'"'),
+    }
+}
 
 #[derive(Debug)]
 struct ZipFileInfo {
@@ -664,7 +673,7 @@ fn extract_archive(
 
 /// Extracts a single file from the archive to a target path
 /// Returns the size of the extracted file in bytes
-fn extract_single_file(
+pub(crate) fn extract_single_file(
     archive_path: &Path,
     file_path_in_zip: &str,
     target_path: &Path,
@@ -922,6 +931,7 @@ pub(crate) fn parse_meta_xml(storage_dir: &Path) -> Result<MetaXmlInfo> {
     });
 
     let core_delimiter = parse_delimiter(core_node.attribute("fieldsTerminatedBy"));
+    let core_quote = parse_quote(core_node.attribute("fieldsEnclosedBy"));
 
     // Parse extensions (only supported types)
     let extensions: Vec<ExtensionInfo> = doc
@@ -973,7 +983,7 @@ pub(crate) fn parse_meta_xml(storage_dir: &Path) -> Result<MetaXmlInfo> {
         })
         .collect();
 
-    Ok(MetaXmlInfo { core_files, core_id_column, core_delimiter, extensions })
+    Ok(MetaXmlInfo { core_files, core_id_column, core_delimiter, core_quote, extensions })
 }
 
 #[cfg(test)]
