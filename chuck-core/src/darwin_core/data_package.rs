@@ -36,6 +36,9 @@ static SCHEMAS: LazyLock<Vec<Value>> = LazyLock::new(|| {
 const OBSERVATION_TAXON_REMARKS: &str = "iNaturalist Observation Taxon, based on the community's \
     identifications or the observer's own choice";
 
+/// iNat's term for observations of captive or cultivated organisms
+const CAPTIVE_IRI: &str = "https://www.inaturalist.org/terms/captive";
+
 /// A row's values by column name
 type Row = HashMap<&'static str, String>;
 
@@ -185,6 +188,19 @@ fn row(headers: Vec<&'static str>, values: Vec<String>) -> Row {
     headers.into_iter().zip(values).collect()
 }
 
+/// The closest value in https://dwc.tdwg.org/doe/. iNat's captive also means
+/// cultivated, so this assumes that plants are cultivated and that everything
+/// else is captive. There's no value for organisms that are just wild.
+fn degree_of_establishment(occurrence: &Occurrence) -> Option<&'static str> {
+    if occurrence.captive != Some(true) {
+        return None;
+    }
+    match occurrence.kingdom.as_deref()? {
+        "Plantae" => Some("cultivated"),
+        _ => Some("captive"),
+    }
+}
+
 impl ArchiveTables for DataPackageTables {
     fn add_occurrences(&mut self, occurrences: &[Occurrence]) -> Result<()> {
         for occurrence in occurrences {
@@ -202,6 +218,9 @@ impl ArchiveTables for DataPackageTables {
             if occurrence.coordinate_uncertainty_in_meters.is_some_and(|value| value < 1.0) {
                 row.remove("coordinateUncertaintyInMeters");
             }
+            if let Some(degree) = degree_of_establishment(occurrence) {
+                row.insert("degreeOfEstablishment", degree.to_string());
+            }
             self.write("event", &row)?;
             self.write("occurrence", &row)?;
 
@@ -216,8 +235,11 @@ impl ArchiveTables for DataPackageTables {
                 row.insert("isAcceptedIdentification", "true".to_string());
                 self.write("identification", &row)?;
             }
+            // degreeOfEstablishment is only our best guess, so this has what
+            // iNat says, including when it isn't captive
             if let Some(captive) = occurrence.captive {
                 row.insert("assertionType", "captive".to_string());
+                row.insert("assertionTypeIRI", CAPTIVE_IRI.to_string());
                 row.insert("assertionValue", captive.to_string());
                 self.write("occurrence-assertion", &row)?;
             }
@@ -361,7 +383,7 @@ mod tests {
     }
 
     fn taxa() -> HashMap<i32, ShowTaxon> {
-        [(1, "Animalia", "kingdom"), (3, "Aus bus", "species")]
+        [(1, "Animalia", "kingdom"), (2, "Plantae", "kingdom"), (3, "Aus bus", "species")]
             .into_iter()
             .map(|(id, name, rank)| {
                 let taxon = ShowTaxon {
@@ -534,9 +556,38 @@ mod tests {
         assert_eq!(identification["kingdom"], "Animalia");
         let assertion = &package.rows("occurrence-assertion")[0];
         assert_eq!(assertion["assertionType"], "captive");
+        assert_eq!(assertion["assertionTypeIRI"], "https://www.inaturalist.org/terms/captive");
         assert_eq!(assertion["assertionValue"], "false");
         assert_eq!(package.rows("usage-policy")[0]["license"], "cc-by");
         assert_eq!(package.rows("event-usage-policy")[0]["usagePolicy_fk"], "cc-by");
+    }
+
+    #[tokio::test]
+    async fn test_degree_of_establishment() {
+        for (captive, kingdom_id, expected) in [
+            (Some(true), Some(2), "cultivated"),
+            (Some(true), Some(1), "captive"),
+            // Can't tell which it is
+            (Some(true), None, ""),
+            // There's no value for wild
+            (Some(false), Some(2), ""),
+            (None, Some(1), ""),
+        ] {
+            let mut observation = observation(1);
+            observation.captive = captive;
+            observation.taxon.as_mut().unwrap().ancestor_ids =
+                Some(kingdom_id.into_iter().chain([3]).collect());
+            let package = Package::write(&[observation], &[]).await;
+            assert_eq!(
+                package.rows("occurrence")[0]["degreeOfEstablishment"], expected,
+                "captive {captive:?}, kingdom {kingdom_id:?}",
+            );
+            let assertions = package.rows("occurrence-assertion");
+            assert_eq!(
+                assertions.first().map(|a| a["assertionValue"].clone()),
+                captive.map(|c| c.to_string()),
+            );
+        }
     }
 
     #[tokio::test]

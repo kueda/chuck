@@ -247,15 +247,15 @@
         }
       },
       {
-        "name": "establishmentMeans",
-        "title": "Establishment Means",
-        "description": "Statement about whether a dwc:Organism has been introduced to a given place and time through the direct or indirect activity of modern humans.",
-        "notes": "Recommended best practice is to use controlled value strings from the controlled vocabulary designated for use with this term, listed at http://rs.tdwg.org/dwc/doc/em/. For details, refer to https://doi.org/10.3897/biss.3.38084. This term has an equivalent in the dwciri: namespace that allows only an IRI as a value, whereas this term allows for any string literal value.",
-        "examples": "`native`; `nativeReintroduced`; `introduced`; `introducedAssistedColonisation`; `vagrant`; `uncertain`",
+        "name": "degreeOfEstablishment",
+        "title": "Degree Of Establishment",
+        "description": "The degree to which a dwc:Organism survives, reproduces, and expands its range at the given place and time.",
+        "notes": "Recommended best practice is to use controlled value strings from the controlled vocabulary designated for use with this term, listed at http://rs.tdwg.org/dwc/doc/doe/. For details, refer to https://doi.org/10.3897/biss.3.38084. This term has an equivalent in the dwciri: namespace that allows only an IRI as a value, whereas this term allows for any string literal value.",
+        "examples": "`native`; `captive`; `cultivated`; `released`; `failing`; `casual`; `reproducing`; `established`; `colonising`; `invasive`; `widespreadInvasive`",
         "type": "string",
         "format": "default",
         "namespace": "dwc",
-        "dcterms:isVersionOf": "http://rs.tdwg.org/dwc/terms/establishmentMeans"
+        "dcterms:isVersionOf": "http://rs.tdwg.org/dwc/terms/degreeOfEstablishment"
       },
       {
         "name": "occurrenceStatus",
@@ -867,6 +867,17 @@
         "format": "default",
         "namespace": "dwc",
         "dcterms:isVersionOf": "http://rs.tdwg.org/dwc/terms/assertionType"
+      },
+      {
+        "name": "assertionTypeIRI",
+        "title": "Assertion Type IRI",
+        "description": "An IRI of a controlled vocabulary value for a type of dwc:Assertion.",
+        "notes": "Recommended best practice is to use an IRI for a term in a controlled vocabulary.",
+        "examples": "",
+        "type": "string",
+        "format": "default",
+        "namespace": "dwciri",
+        "dcterms:isVersionOf": "http://rs.tdwg.org/dwc/iri/measurementType"
       },
       {
         "name": "assertionValue",
