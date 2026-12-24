@@ -32,6 +32,10 @@ static SCHEMAS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         .expect("data_package_tables.json should be an array")
 });
 
+/// Explains where the accepted identification of each observation came from
+const OBSERVATION_TAXON_REMARKS: &str = "iNaturalist Observation Taxon, based on the community's \
+    identifications or the observer's own choice";
+
 /// A row's values by column name
 type Row = HashMap<&'static str, String>;
 
@@ -201,9 +205,14 @@ impl ArchiveTables for DataPackageTables {
             self.write("event", &row)?;
             self.write("occurrence", &row)?;
 
-            // Higher taxa can only go in an identification
+            // Higher taxa can only go in an identification, so this adds one
+            // for iNat's Observation Taxon. No single person made it, so it's
+            // attributed to iNat.
             if occurrence.scientific_name.is_some() {
-                row.insert("identification_pk", format!("{id}#accepted"));
+                row.insert("identification_pk", format!("{id}#observation-taxon"));
+                row.insert("identifiedBy", "iNaturalist".to_string());
+                row.insert("identifiedByID", "https://www.inaturalist.org".to_string());
+                row.insert("identificationRemarks", OBSERVATION_TAXON_REMARKS.to_string());
                 row.insert("isAcceptedIdentification", "true".to_string());
                 self.write("identification", &row)?;
             }
@@ -528,6 +537,20 @@ mod tests {
         assert_eq!(assertion["assertionValue"], "false");
         assert_eq!(package.rows("usage-policy")[0]["license"], "cc-by");
         assert_eq!(package.rows("event-usage-policy")[0]["usagePolicy_fk"], "cc-by");
+    }
+
+    #[tokio::test]
+    async fn test_observation_taxon_is_attributed_to_inat() {
+        let package = Package::write(&[observation(1)], &[]).await;
+        let identification = &package.rows("identification")[0];
+        assert_eq!(identification["identification_pk"], format!("{ID}#observation-taxon"));
+        assert_eq!(identification["identifiedBy"], "iNaturalist");
+        assert_eq!(identification["identifiedByID"], "https://www.inaturalist.org");
+        assert_eq!(
+            identification["identificationRemarks"],
+            "iNaturalist Observation Taxon, based on the community's identifications or the \
+             observer's own choice",
+        );
     }
 
     /// iNat sometimes uses an empty string when there's no license

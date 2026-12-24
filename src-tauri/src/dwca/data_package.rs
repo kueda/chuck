@@ -912,6 +912,7 @@ mod tests {
         let identifications = dwcdp["identifications"].as_array().unwrap();
         assert_eq!(identifications.len(), 2);
         assert_eq!(identifications[0]["isAcceptedIdentification"], "true");
+        assert_eq!(identifications[0]["identifiedBy"], "iNaturalist");
         assert_eq!(identifications[1]["scientificName"], "Aus bus");
     }
 
