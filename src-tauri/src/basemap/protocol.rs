@@ -486,11 +486,10 @@ pub fn handle_basemap_request<R: Runtime>(
             if z > info.max_zoom {
                 continue;
             }
-            if let Some(b) = &info.bounds {
-                if !bounds_overlap(&tile_geo, b) {
+            if let Some(b) = &info.bounds
+                && !bounds_overlap(&tile_geo, b) {
                     continue;
                 }
-            }
             match reader.get_tile_decompressed(tile_coord).await {
                 Ok(Some(data)) => {
                     respond_tile(responder, &data);

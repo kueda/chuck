@@ -209,12 +209,11 @@ fn filter_csv(
         if line.is_empty() {
             continue;
         }
-        if let Some(val) = extract_nth_field(&line, delimiter, col_idx) {
-            if ids.contains(val.as_str()) {
+        if let Some(val) = extract_nth_field(&line, delimiter, col_idx)
+            && ids.contains(val.as_str()) {
                 output.extend_from_slice(line.as_bytes());
                 output.push(b'\n');
             }
-        }
     }
 
     Ok(output)
@@ -316,14 +315,13 @@ fn collect_photo_paths(csv_bytes: &[u8], delimiter: char) -> Vec<String> {
         }
         let fields = parse_csv_row(line, delimiter);
         for col_idx in [identifier_idx, access_uri_idx].iter().flatten() {
-            if let Some(val) = fields.get(*col_idx) {
-                if !val.is_empty()
+            if let Some(val) = fields.get(*col_idx)
+                && !val.is_empty()
                     && !val.starts_with("http://")
                     && !val.starts_with("https://")
                 {
                     paths.push(val.clone());
                 }
-            }
         }
     }
     paths
@@ -631,12 +629,11 @@ fn filter_csv_by_index(
         if line.is_empty() {
             continue;
         }
-        if let Some(val) = extract_nth_field(&line, delimiter, coreid_index) {
-            if ids.contains(val.as_str()) {
+        if let Some(val) = extract_nth_field(&line, delimiter, coreid_index)
+            && ids.contains(val.as_str()) {
                 output.extend_from_slice(line.as_bytes());
                 output.push(b'\n');
             }
-        }
     }
 
     Ok(output)
@@ -787,9 +784,9 @@ pub(super) fn export_dwca_inner(
 
     // Embedded photos from archive.zip
     let archive_zip_path = archive.storage_dir.join("archive.zip");
-    if archive_zip_path.exists() && !photo_paths.is_empty() {
-        if let Ok(archive_file) = std::fs::File::open(&archive_zip_path) {
-            if let Ok(mut src_zip) = zip::ZipArchive::new(archive_file) {
+    if archive_zip_path.exists() && !photo_paths.is_empty()
+        && let Ok(archive_file) = std::fs::File::open(&archive_zip_path)
+            && let Ok(mut src_zip) = zip::ZipArchive::new(archive_file) {
                 for photo_path in &photo_paths {
                     let normalized = photo_path.replace('\\', "/");
                     let lower = normalized.to_lowercase();
@@ -809,8 +806,6 @@ pub(super) fn export_dwca_inner(
                     }
                 }
             }
-        }
-    }
 
     zip.finish().map_err(ChuckError::ArchiveExtraction)?;
     Ok(())

@@ -61,11 +61,10 @@ impl PhotoCache {
             })?
             .flatten()
         {
-            if let Ok(metadata) = entry.metadata() {
-                if metadata.is_file() {
+            if let Ok(metadata) = entry.metadata()
+                && metadata.is_file() {
                     total_size += metadata.len();
                 }
-            }
         }
 
         Ok(total_size)
@@ -94,12 +93,11 @@ impl PhotoCache {
             .flatten()
         {
             let path = entry.path();
-            if let Ok(metadata) = entry.metadata() {
-                if metadata.is_file() {
+            if let Ok(metadata) = entry.metadata()
+                && metadata.is_file() {
                     let mtime = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
                     files.push((path, mtime, metadata.len()));
                 }
-            }
         }
 
         // Sort by modification time (oldest first)

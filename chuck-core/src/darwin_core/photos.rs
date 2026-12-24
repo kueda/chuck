@@ -127,21 +127,19 @@ impl PhotoDownloader {
                 let mut result = None;
                 if let (Some(url), Some(id)) = (&photo.url, &photo.id) {
                     // Check cancellation before acquiring permit
-                    if let Some(ref token) = cancel {
-                        if token.load(std::sync::atomic::Ordering::Relaxed) {
+                    if let Some(ref token) = cancel
+                        && token.load(std::sync::atomic::Ordering::Relaxed) {
                             return None;
                         }
-                    }
 
                     // Acquire permit before opening file
                     let _permit = semaphore.acquire().await.unwrap();
 
                     // Check cancellation again after acquiring permit
-                    if let Some(ref token) = cancel {
-                        if token.load(std::sync::atomic::Ordering::Relaxed) {
+                    if let Some(ref token) = cancel
+                        && token.load(std::sync::atomic::Ordering::Relaxed) {
                             return None;
                         }
-                    }
 
                     let photo_url = url.replace("square", "original");
                     let filename = format!("{id}.jpg");
@@ -265,19 +263,17 @@ impl SoundDownloader {
                         return None;
                     }
 
-                    if let Some(ref token) = cancel {
-                        if token.load(std::sync::atomic::Ordering::Relaxed) {
+                    if let Some(ref token) = cancel
+                        && token.load(std::sync::atomic::Ordering::Relaxed) {
                             return None;
                         }
-                    }
 
                     let _permit = semaphore.acquire().await.unwrap();
 
-                    if let Some(ref token) = cancel {
-                        if token.load(std::sync::atomic::Ordering::Relaxed) {
+                    if let Some(ref token) = cancel
+                        && token.load(std::sync::atomic::Ordering::Relaxed) {
                             return None;
                         }
-                    }
 
                     let ext = sound.file_content_type.as_deref()
                         .map(Self::ext_from_content_type)

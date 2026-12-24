@@ -292,8 +292,8 @@ async fn update_csv(
             .ok_or("CSV has no 'updated_at' column")?;
         for result in rdr.records() {
             let record = result?;
-            if let Some(val) = record.get(updated_at_idx) {
-                if !val.is_empty() {
+            if let Some(val) = record.get(updated_at_idx)
+                && !val.is_empty() {
                     match &max_updated_at {
                         None => max_updated_at = Some(val.to_string()),
                         Some(current) if val > current.as_str() => {
@@ -302,7 +302,6 @@ async fn update_csv(
                         _ => {}
                     }
                 }
-            }
         }
     }
 

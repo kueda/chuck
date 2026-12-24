@@ -10,19 +10,17 @@ pub fn collect_taxon_ids(observations: &[Observation]) -> Vec<i32> {
 
     for obs in observations {
         // Collect from observation taxon
-        if let Some(taxon) = &obs.taxon {
-            if let Some(ancestor_ids) = &taxon.ancestor_ids {
+        if let Some(taxon) = &obs.taxon
+            && let Some(ancestor_ids) = &taxon.ancestor_ids {
                 all_taxon_ids.extend(ancestor_ids.iter());
             }
-        }
         // Collect from identification taxa
         if let Some(identifications) = &obs.identifications {
             for identification in identifications {
-                if let Some(taxon) = &identification.taxon {
-                    if let Some(ancestor_ids) = &taxon.ancestor_ids {
+                if let Some(taxon) = &identification.taxon
+                    && let Some(ancestor_ids) = &taxon.ancestor_ids {
                         all_taxon_ids.extend(ancestor_ids.iter());
                     }
-                }
             }
         }
     }

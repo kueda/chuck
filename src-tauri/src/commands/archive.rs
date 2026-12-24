@@ -63,8 +63,8 @@ fn get_metadata_from_storage(storage_dir: &Path) -> Result<ArchiveMetadata> {
     if let Ok(entries) = std::fs::read_dir(storage_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) == Some("xml") {
-                if let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
+            if path.extension().and_then(|s| s.to_str()) == Some("xml")
+                && let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
                     match std::fs::read_to_string(&path) {
                         Ok(content) => {
                             xml_files.push(XmlFile {
@@ -77,7 +77,6 @@ fn get_metadata_from_storage(storage_dir: &Path) -> Result<ArchiveMetadata> {
                         }
                     }
                 }
-            }
         }
     }
 
@@ -163,11 +162,10 @@ pub async fn open_archive(
         Ok(Ok((archive, zip_archive))) => {
             let info = archive.info()?;
 
-            if let Some(zip) = zip_archive {
-                if let Ok(mut guard) = app.state::<ZipState>().0.lock() {
+            if let Some(zip) = zip_archive
+                && let Ok(mut guard) = app.state::<ZipState>().0.lock() {
                     *guard = Some(zip);
                 }
-            }
 
             // Emit completion event
             app.emit(
@@ -366,14 +364,13 @@ pub fn get_photo(
     let normalized_path = photo_path.replace('\\', "/");
     let cached_file_path = photo_cache.get_cache_path(&photo_path);
 
-    if let Some(p) = cached_file_path.parent() {
-        if !p.exists() {
+    if let Some(p) = cached_file_path.parent()
+        && !p.exists() {
             std::fs::create_dir_all(p).map_err(|e| ChuckError::DirectoryCreate {
                 path: p.to_path_buf(),
                 source: e,
             })?;
         }
-    }
 
     // Use the shared ZipArchive so the central directory is only parsed once.
     // Initialise lazily here if open_archive hasn't run yet (e.g. after restart).

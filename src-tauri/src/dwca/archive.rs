@@ -611,14 +611,13 @@ fn extract_single_file(
         .map_err(ChuckError::ArchiveExtraction)?;
 
     // Create parent directories if needed
-    if let Some(p) = target_path.parent() {
-        if !p.exists() {
+    if let Some(p) = target_path.parent()
+        && !p.exists() {
             std::fs::create_dir_all(p).map_err(|e| ChuckError::DirectoryCreate {
                 path: p.to_path_buf(),
                 source: e,
             })?;
         }
-    }
 
     // Extract the file with buffered I/O
     let outfile = std::fs::File::create(target_path).map_err(|e| ChuckError::FileOpen {
@@ -661,8 +660,8 @@ fn get_files_to_extract(archive_path: &Path, target_dir: &Path) -> Result<Vec<Zi
     let mut archive = zip::ZipArchive::new(file).map_err(ChuckError::ArchiveExtraction)?;
 
     for i in 0..archive.len() {
-        if let Ok(file) = archive.by_index(i) {
-            if let Some(enclosed_path) = file.enclosed_name() {
+        if let Ok(file) = archive.by_index(i)
+            && let Some(enclosed_path) = file.enclosed_name() {
                 let path_str = enclosed_path.to_string_lossy().to_string();
                 // Extract .xml files that are in the root directory (not meta.xml, already extracted)
                 if path_str.ends_with(".xml")
@@ -674,7 +673,6 @@ fn get_files_to_extract(archive_path: &Path, target_dir: &Path) -> Result<Vec<Zi
                     let _ = extract_single_file(archive_path, &path_str, outpath.as_path());
                 }
             }
-        }
     }
 
     // Parse meta.xml to determine needed files

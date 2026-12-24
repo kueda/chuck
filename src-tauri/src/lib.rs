@@ -150,8 +150,8 @@ pub fn run() {
             };
 
             // Replace the default "About chuck-app" with "About Chuck"
-            if let Some(first_item) = menu.items()?.first() {
-                if let Some(app_submenu) = first_item.as_submenu() {
+            if let Some(first_item) = menu.items()?.first()
+                && let Some(app_submenu) = first_item.as_submenu() {
                     for sub_item in app_submenu.items()? {
                         if let Some(predefined) = sub_item.as_predefined_menuitem()
                             && let Ok(text) = predefined.text()
@@ -182,7 +182,6 @@ pub fn run() {
                         }
                     }
                 }
-            }
 
             // Get or create File submenu and add Open item
             let mut file_submenu_exists = false;
@@ -210,16 +209,14 @@ pub fn run() {
             // Create Tools submenu if it doesn't exist, or add to existing
             let mut tools_submenu_exists = false;
             for item in menu.items()? {
-                if let Some(submenu) = item.as_submenu() {
-                    if let Ok(text) = submenu.text() {
-                        if text == "Tools" {
+                if let Some(submenu) = item.as_submenu()
+                    && let Ok(text) = submenu.text()
+                        && text == "Tools" {
                             submenu.append(&download_item)?;
                             submenu.append(&basemap_item)?;
                             tools_submenu_exists = true;
                             break;
                         }
-                    }
-                }
             }
 
             // If Tools submenu doesn't exist, create it
@@ -234,16 +231,14 @@ pub fn run() {
             // Get or create View submenu
             let mut view_submenu_exists = false;
             for item in menu.items()? {
-                if let Some(submenu) = item.as_submenu() {
-                    if let Ok(text) = submenu.text() {
-                        if text == "View" {
+                if let Some(submenu) = item.as_submenu()
+                    && let Ok(text) = submenu.text()
+                        && text == "View" {
                             submenu.append(&metadata_item)?;
                             submenu.append(&logs_item)?;
                             view_submenu_exists = true;
                             break;
                         }
-                    }
-                }
             }
 
             // If View submenu doesn't exist, create it
@@ -335,13 +330,11 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
-            if let RunEvent::Opened { urls } = _event {
-                if let Some(url) = urls.first() {
-                    if let Ok(path) = url.to_file_path() {
+            if let RunEvent::Opened { urls } = _event
+                && let Some(url) = urls.first()
+                    && let Ok(path) = url.to_file_path() {
                         let path_str = path.to_string_lossy().to_string();
                         let _ = _app.emit("file-open", path_str);
                     }
-                }
-            }
         });
 }

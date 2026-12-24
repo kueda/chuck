@@ -344,7 +344,7 @@ async fn download_tiles(
 
         tiles_downloaded += 1;
 
-        if tiles_downloaded % 100 == 0 || tiles_downloaded == 1 {
+        if tiles_downloaded.is_multiple_of(100) || tiles_downloaded == 1 {
             app.emit(
                 "basemap-download-progress",
                 DownloadProgress {

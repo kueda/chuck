@@ -146,15 +146,14 @@ impl Downloader {
         let mut id_below: Option<i32> = None;
         loop {
             // Check cancellation
-            if let Some(token) = &cancellation_token {
-                if token.load(Ordering::Relaxed) {
+            if let Some(token) = &cancellation_token
+                && token.load(Ordering::Relaxed) {
                     // Abort any pending media download task
                     if let Some((media_handle, _, _)) = pending_media.take() {
                         media_handle.abort();
                     }
                     return Err("Download cancelled".into());
                 }
-            }
 
             // Fetch next batch. Abort any in-flight media task before propagating errors:
             // dropping a JoinHandle does not abort the task in Tokio, so if we return
@@ -172,12 +171,11 @@ impl Downloader {
                 // Before breaking, finish any pending media downloads
                 if let Some((media_handle, observations, taxa_hash)) = pending_media.take() {
                     // Check cancellation before waiting for media
-                    if let Some(token) = &cancellation_token {
-                        if token.load(Ordering::Relaxed) {
+                    if let Some(token) = &cancellation_token
+                        && token.load(Ordering::Relaxed) {
                             media_handle.abort();
                             return Err("Download cancelled".into());
                         }
-                    }
                     log::debug!("Waiting for final media batch task");
                     let (photo_mapping, sound_mapping, media_count) = media_handle.await
                         .map_err(|e| format!("Media download task failed: {e}"))??;
@@ -230,12 +228,11 @@ impl Downloader {
             // If there's a pending media download from the previous batch, wait and process
             if let Some((media_handle, observations, prev_taxa_hash)) = pending_media.take() {
                 // Check cancellation before waiting for media
-                if let Some(token) = &cancellation_token {
-                    if token.load(Ordering::Relaxed) {
+                if let Some(token) = &cancellation_token
+                    && token.load(Ordering::Relaxed) {
                         media_handle.abort();
                         return Err("Download cancelled".into());
                     }
-                }
                 log::debug!("Waiting for previous media batch task");
                 let (photo_mapping, sound_mapping, media_count) = media_handle.await
                     .map_err(|e| format!("Media download task failed: {e}"))??;

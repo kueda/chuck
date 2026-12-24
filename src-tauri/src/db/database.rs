@@ -346,8 +346,7 @@ impl Database {
             if let Some((_, current_name)) = columns
                 .iter()
                 .find(|(idx, _)| idx == field_index)
-            {
-                if current_name != term_name {
+                && current_name != term_name {
                     log::info!(
                         "Renaming {table_name}.\"{current_name}\" -> \"{term_name}\""
                     );
@@ -371,7 +370,6 @@ impl Database {
                         }
                     }
                 }
-            }
         }
 
         Ok(())
@@ -645,11 +643,10 @@ impl Database {
             std::collections::HashSet::new();
         for key in search_params.filters.keys() {
             for suffix in &range_suffixes {
-                if let Some(base) = key.strip_suffix(suffix) {
-                    if Occurrence::FIELD_NAMES.contains(&base) {
+                if let Some(base) = key.strip_suffix(suffix)
+                    && Occurrence::FIELD_NAMES.contains(&base) {
                         range_columns.insert(base.to_string());
                     }
-                }
             }
         }
 
@@ -701,8 +698,8 @@ impl Database {
 
         // Handle bounding box parameters (all four must be present)
         if let (Some(nelat), Some(nelng), Some(swlat), Some(swlng)) =
-            (&search_params.nelat, &search_params.nelng, &search_params.swlat, &search_params.swlng) {
-            if let (Ok(nelat_f), Ok(nelng_f), Ok(swlat_f), Ok(swlng_f)) =
+            (&search_params.nelat, &search_params.nelng, &search_params.swlat, &search_params.swlng)
+            && let (Ok(nelat_f), Ok(nelng_f), Ok(swlat_f), Ok(swlng_f)) =
                 (nelat.parse::<f64>(), nelng.parse::<f64>(), swlat.parse::<f64>(), swlng.parse::<f64>()) {
                 // decimalLatitude must be between swlat and nelat
                 // decimalLongitude must be between swlng and nelng
@@ -715,7 +712,6 @@ impl Database {
                 where_clauses.push("decimalLongitude >= ?".to_string());
                 where_interpolations.push(Box::new(swlng_f));
             }
-        }
 
         let where_clause = if where_clauses.is_empty() {
             String::new()

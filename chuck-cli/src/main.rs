@@ -17,19 +17,15 @@ struct Cli {
     command: Commands,
 }
 
-#[derive(Clone, Debug, PartialEq, ValueEnum)]
+#[derive(Clone, Debug, Default, PartialEq, ValueEnum)]
 enum OutputFormat {
     /// CSV (default)
+    #[default]
     Csv,
     /// DarwinCore Archive
     Dwc,
 }
 
-impl Default for OutputFormat {
-    fn default() -> Self {
-        Self::Csv
-    }
-}
 
 #[derive(Clone, Debug, ValueEnum, PartialEq)]
 pub enum DwcExtension {
