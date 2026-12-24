@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -38,6 +39,10 @@ const OBSERVATION_TAXON_REMARKS: &str = "iNaturalist Observation Taxon, based on
 
 /// iNat's term for observations of captive or cultivated organisms
 const CAPTIVE_IRI: &str = "https://www.inaturalist.org/terms/captive";
+
+/// The coordinateUncertaintyInMeters that DwC-DP allows. The most is half of
+/// Earth's circumference.
+const VALID_UNCERTAINTY: RangeInclusive<f64> = 1.0..=20_037_509.0;
 
 /// A row's values by column name
 type Row = HashMap<&'static str, String>;
@@ -231,8 +236,10 @@ impl ArchiveTables for DataPackageTables {
             row.insert("occurrence_fk", id.clone());
             row.insert("eventCategory", "occurrence".to_string());
             row.insert("occurrenceStatus", "detected".to_string());
-            // Zero isn't a valid uncertainty
-            if occurrence.coordinate_uncertainty_in_meters.is_some_and(|value| value < 1.0) {
+            if occurrence
+                .coordinate_uncertainty_in_meters
+                .is_some_and(|value| !VALID_UNCERTAINTY.contains(&value))
+            {
                 row.remove("coordinateUncertaintyInMeters");
             }
             if let Some(degree) = degree_of_establishment(occurrence) {
@@ -582,6 +589,21 @@ mod tests {
         assert_eq!(
             package.rows("event-usage-policy")[0]["usagePolicy_fk"], policy["usagePolicy_pk"],
         );
+    }
+
+    #[tokio::test]
+    async fn test_leaves_out_invalid_coordinate_uncertainty() {
+        for (accuracy, expected) in [
+            (0, ""),
+            (1, "1"),
+            (20_037_509, "20037509"),
+            (20_037_510, ""),
+        ] {
+            let mut observation = observation(1);
+            observation.public_positional_accuracy = Some(accuracy);
+            let package = Package::write(&[observation], &[]).await;
+            assert_eq!(package.rows("event")[0]["coordinateUncertaintyInMeters"], expected);
+        }
     }
 
     #[tokio::test]
