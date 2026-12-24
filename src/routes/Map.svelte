@@ -1,6 +1,7 @@
 <script lang="ts">
 import maplibregl from 'maplibre-gl';
 import MapBoundingBoxControl from '$lib/components/MapBoundingBoxControl.svelte';
+import MapLocationControl from '$lib/components/MapLocationControl.svelte';
 import OccurrenceDrawer from '$lib/components/OccurrenceDrawer.svelte';
 import { createDrawerHandlers, type DrawerState } from '$lib/utils/drawerState';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -241,6 +242,11 @@ onDestroy(() => {
         onBoundsChange={handleBoundsChange}
         onClear={handleBoundsClear}
       />
+      {#if isMobile()}
+        <div class="mt-2 relative">
+          <MapLocationControl {map} />
+        </div>
+      {/if}
     </div>
   {/if}
 </div>

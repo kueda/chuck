@@ -40,6 +40,7 @@ targets:
       path: chuck-app_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        NSLocationWhenInUseUsageDescription: Shows where you are on the map.
         # Apps built with the iOS 27 SDK can't start without this
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

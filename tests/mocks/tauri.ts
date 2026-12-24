@@ -393,7 +393,41 @@ export function getInjectionScript(
       window.__TAURI_INTERNALS__.invoke = mockInvoke;
 
       // Store mocks globally for module interception
+      // Tests can change these before asking for a location. The answer is
+      // what the user chooses if they're asked for permission.
+      window.__MOCK_LOCATION__ = {
+        current: { location: 'prompt', coarseLocation: 'prompt' },
+        answer: { location: 'granted', coarseLocation: 'granted' },
+        requests: 0,
+      };
+      const locationWatchers = new Map();
+      const mockGeolocation = {
+        checkPermissions: async () => window.__MOCK_LOCATION__.current,
+        requestPermissions: async () => {
+          window.__MOCK_LOCATION__.requests++;
+          return window.__MOCK_LOCATION__.answer;
+        },
+        watchPosition: async (options, callback) => {
+          const id = locationWatchers.size + 1;
+          locationWatchers.set(id, callback);
+          return id;
+        },
+        clearWatch: async (id) => {
+          locationWatchers.delete(id);
+        },
+      };
+
       window.__MOCK_TAURI__ = {
+        geolocation: mockGeolocation,
+        locationWatcherCount: () => locationWatchers.size,
+        moveTo: (latitude, longitude, accuracy) => {
+          for (const callback of locationWatchers.values()) {
+            callback({
+              timestamp: Date.now(),
+              coords: { latitude, longitude, accuracy },
+            });
+          }
+        },
         invoke: mockInvoke,
         showOpenDialog: mockOpen,
         showSaveDialog: mockSave,

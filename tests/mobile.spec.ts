@@ -264,6 +264,125 @@ test.describe('Photos on phones', () => {
   });
 });
 
+interface MockLocation {
+  __MOCK_LOCATION__: {
+    current: { location: string; coarseLocation: string };
+    answer: { location: string; coarseLocation: string };
+    requests: number;
+  };
+  __MOCK_TAURI__: {
+    locationWatcherCount: () => number;
+    moveTo: (lat: number, lng: number, accuracy: number) => void;
+  };
+}
+
+test.describe('My location', () => {
+  test.use({ viewport: PHONE, hasTouch: true, userAgent: IPHONE_UA });
+
+  const dot = (page: Page) => page.locator('.maplibregl-user-location-dot');
+  const locate = (page: Page) =>
+    page.getByRole('button', { name: 'My location' });
+  const watchers = (page: Page) =>
+    page.evaluate(() =>
+      (window as unknown as MockLocation).__MOCK_TAURI__.locationWatcherCount(),
+    );
+  const moveTo = (page: Page, lat: number, lng: number, accuracy = 20) =>
+    page.evaluate(
+      ([lat, lng, accuracy]) =>
+        (window as unknown as MockLocation).__MOCK_TAURI__.moveTo(
+          lat,
+          lng,
+          accuracy,
+        ),
+      [lat, lng, accuracy],
+    );
+
+  async function expectDotCentered(page: Page) {
+    const map = await page.locator('.maplibregl-canvas').boundingBox();
+    if (!map) throw new Error('No map');
+    await expect(async () => {
+      const box = await dot(page).boundingBox();
+      if (!box) throw new Error('No dot');
+      const x = box.x + box.width / 2 - (map.x + map.width / 2);
+      const y = box.y + box.height / 2 - (map.y + map.height / 2);
+      expect(Math.hypot(x, y)).toBeLessThan(5);
+    }).toPass({ timeout: 10_000 });
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await start(page);
+    await openArchive(page);
+    await page
+      .getByLabel('Occurrences')
+      .locator('input[type="radio"][value="map"]')
+      .click({ force: true });
+    await expect(locate(page)).toBeVisible();
+  });
+
+  test('is only requested when asked for', async ({ page }) => {
+    expect(await watchers(page)).toBe(0);
+    await locate(page).click();
+    await expect.poll(() => watchers(page)).toBe(1);
+    await expect(dot(page)).toBeHidden();
+  });
+
+  test('centers the map, then lets it move', async ({ page }) => {
+    await locate(page).click();
+    await expect.poll(() => watchers(page)).toBe(1);
+    await moveTo(page, 37.8, -122.4);
+    await expect(dot(page)).toBeVisible();
+    await expectDotCentered(page);
+
+    // Following would make it hard to look at anything else
+    const before = await dot(page).boundingBox();
+    await moveTo(page, 37.803, -122.4);
+    await expect
+      .poll(async () => (await dot(page).boundingBox())?.y)
+      .toBeLessThan((before?.y ?? 0) - 10);
+
+    await locate(page).click();
+    await expectDotCentered(page);
+    expect(await watchers(page)).toBe(1);
+  });
+
+  test('stops being watched when leaving the map', async ({ page }) => {
+    await locate(page).click();
+    await expect.poll(() => watchers(page)).toBe(1);
+    await page
+      .getByLabel('Occurrences')
+      .locator('input[type="radio"][value="cards"]')
+      .click({ force: true });
+    await expect.poll(() => watchers(page)).toBe(0);
+  });
+
+  test('can be approximate without asking again', async ({ page }) => {
+    await page.evaluate(() => {
+      (window as unknown as MockLocation).__MOCK_LOCATION__.current = {
+        location: 'prompt',
+        coarseLocation: 'granted',
+      };
+    });
+    await locate(page).click();
+    await expect.poll(() => watchers(page)).toBe(1);
+    const requests = await page.evaluate(
+      () => (window as unknown as MockLocation).__MOCK_LOCATION__.requests,
+    );
+    expect(requests).toBe(0);
+  });
+
+  test('explains when permission is denied', async ({ page }) => {
+    await page.evaluate(() => {
+      (window as unknown as MockLocation).__MOCK_LOCATION__.answer = {
+        location: 'denied',
+        coarseLocation: 'denied',
+      };
+    });
+    await locate(page).click();
+    await expect(page.getByRole('alert')).toContainText('Settings');
+    expect(await watchers(page)).toBe(0);
+  });
+});
+
 test.describe('Narrow desktop windows', () => {
   test.use({ viewport: { width: 600, height: 800 } });
 
@@ -277,5 +396,13 @@ test.describe('Narrow desktop windows', () => {
     await expect(page.getByRole('button', { name: 'Export' })).toBeVisible();
     // These are in the menu bar
     await expect(page.getByRole('button', { name: 'More' })).toBeHidden();
+    await page
+      .getByLabel('Occurrences')
+      .locator('input[type="radio"][value="map"]')
+      .click({ force: true });
+    await expect(page.getByTitle('Draw bounding box')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'My location' }),
+    ).toBeHidden();
   });
 });

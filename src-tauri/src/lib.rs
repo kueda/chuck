@@ -111,6 +111,9 @@ pub fn run() {
             basemap::commands::reverse_geocode,
         ])
         .setup(|app| {
+            #[cfg(mobile)]
+            app.handle().plugin(tauri_plugin_geolocation::init())?;
+
             #[cfg(target_os = "ios")]
             if let Some(window) = app.get_webview_window("main") {
                 window.with_webview(cover_screen)?;

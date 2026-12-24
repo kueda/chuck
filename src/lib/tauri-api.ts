@@ -17,6 +17,7 @@ import {
   open as tauriOpen,
   save as tauriSave,
 } from '@tauri-apps/plugin-dialog';
+import * as tauriGeolocation from '@tauri-apps/plugin-geolocation';
 import type {
   ArchiveFormat,
   ArchiveInfo,
@@ -36,6 +37,17 @@ interface MockTauri {
   getCurrentWindow(): ReturnType<typeof tauriGetCurrentWindow>;
   getCurrentWebview(): ReturnType<typeof tauriGetCurrentWebview>;
   listen<T>(event: string, handler: EventCallback<T>): Promise<() => void>;
+  geolocation: Pick<
+    typeof tauriGeolocation,
+    'checkPermissions' | 'requestPermissions' | 'watchPosition' | 'clearWatch'
+  >;
+}
+
+export interface DeviceLocation {
+  lat: number;
+  lng: number;
+  /** In meters */
+  accuracy: number;
 }
 
 export interface AggregationResult {
@@ -387,4 +399,49 @@ export async function saveTextFile(
   content: string,
 ): Promise<void> {
   return invoke('save_text_file', { path, content });
+}
+
+/**
+ * Calls onChange whenever the phone moves, asking for permission first if
+ * necessary. Returns a function that stops it. Only works on mobile.
+ */
+export async function watchLocation(
+  onChange: (location: DeviceLocation) => void,
+): Promise<() => void> {
+  const geolocation = hasMocks ? getMockTauri().geolocation : tauriGeolocation;
+  // Android lets people share only their approximate location, and would ask
+  // them to reconsider every time if this requested permission again
+  const isGranted = (status: tauriGeolocation.PermissionStatus) =>
+    status.location === 'granted' || status.coarseLocation === 'granted';
+  let granted: boolean;
+  try {
+    granted =
+      isGranted(await geolocation.checkPermissions()) ||
+      isGranted(await geolocation.requestPermissions(['location']));
+  } catch (e) {
+    // These reject if location is turned off for the whole phone
+    console.error('[tauri-api] Failed to get location permission:', e);
+    throw new Error('Location is turned off. You can turn it on in Settings.');
+  }
+  if (!granted) {
+    throw new Error(
+      "Chuck isn't allowed to use your location. You can change that in Settings.",
+    );
+  }
+  const id = await geolocation.watchPosition(
+    // On Android, timeout is actually the time between updates
+    { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 },
+    (position, error) => {
+      if (!position) {
+        // Usually temporary, e.g. no GPS signal, so keep watching
+        console.warn('[tauri-api] No location:', error);
+        return;
+      }
+      const { latitude, longitude, accuracy } = position.coords;
+      onChange({ lat: latitude, lng: longitude, accuracy });
+    },
+  );
+  return () => {
+    geolocation.clearWatch(id);
+  };
 }
