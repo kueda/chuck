@@ -176,13 +176,6 @@ impl From<(&Observation, &HashMap<i32, ShowTaxon>)> for Occurrence {
                 (None, None, None, None, None, None, None, None, None, None, None, None, None, None, None)
             };
 
-        // Determine establishment means based on captive flag
-        let establishment_means = if obs.captive.unwrap_or(false) {
-            Some("managed".to_string())
-        } else {
-            Some("native".to_string()) // Default assumption for wild observations
-        };
-
         let pvt_coords_available = obs.private_geojson.as_ref().is_some();
 
         // The best available accuracy field depends on whether the
@@ -302,7 +295,7 @@ impl From<(&Observation, &HashMap<i32, ShowTaxon>)> for Occurrence {
                     t.id.map(|id| format!("https://www.inaturalist.org/taxa/{id}"))
                 ),
             occurrence_remarks,
-            establishment_means,
+            establishment_means: None, // Observers don't say, and captive can't tell us
             georeferenced_date: None, // iNaturalist doesn't provide this specifically
             georeference_protocol: None,
             coordinate_uncertainty_in_meters,
@@ -1509,6 +1502,17 @@ mod tests {
         let occurrence = Occurrence::from(&obs);
 
         assert_eq!(occurrence.reproductive_condition, Some("fruiting".to_string()));
+    }
+
+    #[test]
+    fn test_establishment_means_is_not_inferred_from_captive() {
+        for captive in [None, Some(false), Some(true)] {
+            let mut obs = Observation::default();
+            obs.captive = captive;
+            let occurrence = Occurrence::from(&obs);
+            assert_eq!(occurrence.captive, captive);
+            assert_eq!(occurrence.establishment_means, None);
+        }
     }
 
     #[test]
