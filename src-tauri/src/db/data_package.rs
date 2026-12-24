@@ -106,7 +106,18 @@ pub(super) fn create_tables(
     }
     let mut details = Vec::new();
     if let Some(assertion) = &assertion {
-        details.extend(captive_detail(&occurrence, occurrence_key, assertion));
+        // iNaturalist data has assertions about whether occurrences were captive
+        details.extend(assertion_detail(
+            &occurrence, occurrence_key, assertion, "captive", ("assertionType", "captive"),
+        ));
+        // Other things can be modified too, like habitats, so check the IRI
+        details.extend(assertion_detail(
+            &occurrence,
+            occurrence_key,
+            assertion,
+            "modified",
+            ("assertionTypeIRI", "http://purl.org/dc/terms/modified"),
+        ));
     }
     if let (Some(event), Some(event_policy), Some(policy)) = (&event, &event_policy, &policy) {
         details.extend(license_detail(event, event_policy, policy));
@@ -409,19 +420,25 @@ struct Detail {
     key: (&'static str, String),
 }
 
-/// Finds out if occurrences were captive, which iNaturalist data has assertions
-/// about
-fn captive_detail(occurrence: &TableView, occurrence_key: &str, assertion: &TableView) -> Option<Detail> {
+/// Fills an occurrence column with the value of one type of assertion. The type
+/// is a column of the assertion table and the lowercase value to look for there.
+fn assertion_detail(
+    occurrence: &TableView,
+    occurrence_key: &str,
+    assertion: &TableView,
+    column: &'static str,
+    (type_column, type_value): (&str, &str),
+) -> Option<Detail> {
     let (from, to) =
         assertion.link(occurrence, &["occurrence_fk", "occurrenceID"], Some(occurrence_key))?;
     Some(Detail {
-        column: "captive",
+        column,
         query: format!(
             "SELECT {from} AS detail_key, ANY_VALUE({}) AS detail_value FROM {} \
-             WHERE LOWER({}) = 'captive' GROUP BY {from}",
+             WHERE LOWER({}) = '{type_value}' GROUP BY {from}",
             quote(assertion.column("assertionValue")?),
             assertion.view,
-            quote(assertion.column("assertionType")?),
+            quote(assertion.column(type_column)?),
         ),
         key: ("o", to),
     })

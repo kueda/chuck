@@ -791,6 +791,28 @@ mod tests {
     }
 
     #[test]
+    fn test_reads_modified_assertions() {
+        let descriptor = bare_descriptor(&[
+            ("occurrence", "occurrence.csv"),
+            ("occurrence-assertion", "occurrence-assertion.csv"),
+        ]);
+        let archive = Package::new(&[
+            ("datapackage.json", &descriptor),
+            ("occurrence.csv", "occurrence_pk\no1\no2\n"),
+            (
+                "occurrence-assertion.csv",
+                "occurrence_fk,assertionType,assertionTypeIRI,assertionValue\n\
+                 o1,modified,http://purl.org/dc/terms/modified,2026-01-02T03:04:05Z\n\
+                 o2,modified,https://example.org/habitat-modified,yes\n",
+            ),
+        ])
+        .into_archive();
+        let modified = |id: &str| archive.get_occurrence(id).unwrap()["modified"].clone();
+        assert_eq!(modified("o1"), "2026-01-02T03:04:05Z");
+        assert_eq!(modified("o2"), serde_json::Value::Null, "it isn't about the record");
+    }
+
+    #[test]
     fn test_reads_licenses_captivity_and_comments() {
         let descriptor = bare_descriptor(&[
             ("event", "event.csv"),
@@ -847,6 +869,7 @@ mod tests {
                 "public_positional_accuracy": 10,
                 "license_code": "cc-by",
                 "captive": true,
+                "updated_at": "2026-01-03T04:05:06-08:00",
                 "photos": [{"id": 7, "url": "https://example.org/square.jpg"}],
                 "identifications": [{"id": 8, "taxon": {"id": 3, "name": "Aus bus"}}],
                 "comments": [{"id": 9, "body": "Nice"}],
@@ -896,7 +919,7 @@ mod tests {
         let [dwca, dwcdp] = &results[..] else { panic!("expected two results") };
         for (key, value) in dwca {
             match key.as_str() {
-                "basisOfRecord" | "taxonomicStatus" | "modified" => {
+                "basisOfRecord" | "taxonomicStatus" => {
                     assert!(!dwcdp.contains_key(key))
                 }
                 "multimedia" | "identifications" | "comments" => {}

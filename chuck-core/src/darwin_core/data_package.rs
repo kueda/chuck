@@ -2,8 +2,9 @@
 //! https://dwc.tdwg.org/dp/)
 //!
 //! Some of what goes in a Darwin Core Archive has no place in DwC-DP 1.0, so
-//! these get left out: basisOfRecord, taxonomicStatus, higherClassification,
-//! accessRights, and an occurrence's modified date.
+//! these get left out: basisOfRecord, taxonomicStatus (of occurrences and
+//! identifications), higherClassification, accessRights, and the creator and
+//! publisher of media.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -39,6 +40,9 @@ const OBSERVATION_TAXON_REMARKS: &str = "iNaturalist Observation Taxon, based on
 
 /// iNat's term for observations of captive or cultivated organisms
 const CAPTIVE_IRI: &str = "https://www.inaturalist.org/terms/captive";
+
+/// The term media tables use for when a record last changed
+const MODIFIED_IRI: &str = "http://purl.org/dc/terms/modified";
 
 /// The coordinateUncertaintyInMeters that DwC-DP allows. The most is half of
 /// Earth's circumference.
@@ -265,6 +269,14 @@ impl ArchiveTables for DataPackageTables {
                 row.insert("assertionType", "captive".to_string());
                 row.insert("assertionTypeIRI", CAPTIVE_IRI.to_string());
                 row.insert("assertionValue", captive.to_string());
+                self.write("occurrence-assertion", &row)?;
+            }
+            // Occurrences have no modified column, but this lets others find
+            // the ones that have changed on iNat since
+            if let Some(modified) = &occurrence.modified {
+                row.insert("assertionType", "modified".to_string());
+                row.insert("assertionTypeIRI", MODIFIED_IRI.to_string());
+                row.insert("assertionValue", modified.clone());
                 self.write("occurrence-assertion", &row)?;
             }
             if let Some(code) = occurrence.license.as_ref().filter(|l| !l.is_empty()) {
@@ -604,6 +616,19 @@ mod tests {
             let package = Package::write(&[observation], &[]).await;
             assert_eq!(package.rows("event")[0]["coordinateUncertaintyInMeters"], expected);
         }
+    }
+
+    #[tokio::test]
+    async fn test_modified_is_an_assertion() {
+        let mut modified = observation(1);
+        modified.updated_at = Some("2026-01-02T03:04:05-08:00".to_string());
+        let package = Package::write(&[modified, observation(2)], &[]).await;
+        let assertions = package.rows("occurrence-assertion");
+        assert_eq!(assertions.len(), 3, "both have captive, but only one has modified");
+        let assertion = assertions.iter().find(|a| a["assertionType"] == "modified").unwrap();
+        assert_eq!(assertion["occurrence_fk"], ID);
+        assert_eq!(assertion["assertionTypeIRI"], "http://purl.org/dc/terms/modified");
+        assert_eq!(assertion["assertionValue"], "2026-01-02T03:04:05-08:00");
     }
 
     #[tokio::test]
