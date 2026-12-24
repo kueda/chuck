@@ -1135,6 +1135,9 @@ mod tests {
         let id = |id: i32| format!("https://www.inaturalist.org/observations/{id}");
         let photo = |id: i32| format!("http://www.inaturalist.org/photos/{id}");
         let ids = [id(1), id(2), id(3), id(4)];
+        let by = "https://creativecommons.org/licenses/by/4.0/";
+        let by_nc = "https://creativecommons.org/licenses/by-nc/4.0/";
+        let cc0 = "https://creativecommons.org/publicdomain/zero/1.0/";
         assert_eq!(read_column(&out, "event", "event_pk"), ids);
         assert_eq!(read_column(&out, "occurrence", "occurrence_pk"), ids);
         assert_eq!(read_column(&out, "identification", "occurrence_fk"), ids);
@@ -1143,11 +1146,11 @@ mod tests {
         assert_eq!(read_column(&out, "media", "media_pk"), [photo(7), photo(9)]);
         assert_eq!(
             read_column(&out, "event-usage-policy", "usagePolicy_fk"),
-            ["cc-by", "cc-by-nc", "cc0", "cc0"]
+            [by_nc, by, cc0, cc0]
         );
         assert_eq!(
             read_column(&out, "usage-policy", "usagePolicy_pk"),
-            ["cc-by", "cc-by-nc", "cc0"]
+            [by_nc, by, cc0]
         );
         // It can be updated again
         let preview = read_archive_preview(&out).unwrap();

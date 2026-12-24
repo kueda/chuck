@@ -900,6 +900,10 @@ mod tests {
                     assert!(!dwcdp.contains_key(key))
                 }
                 "multimedia" | "identifications" | "comments" => {}
+                "license" => {
+                    assert_eq!(value, "cc-by");
+                    assert_eq!(dwcdp[key], "https://creativecommons.org/licenses/by/4.0/");
+                }
                 _ => assert_eq!(dwcdp.get(key), Some(value), "{key} differs"),
             }
         }

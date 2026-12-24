@@ -149,6 +149,9 @@ impl DataPackageTables {
         if self.media_keys.insert(key.clone()) {
             row.insert("media_pk", key.clone());
             row.insert("mediaID", key);
+            if let Some(license) = row.get_mut("license") {
+                *license = license_url(license);
+            }
             self.write("media", &row)?;
         }
         Ok(())
@@ -186,6 +189,20 @@ impl DataPackageTables {
 /// Names a record's values
 fn row(headers: Vec<&'static str>, values: Vec<String>) -> Row {
     headers.into_iter().zip(values).collect()
+}
+
+/// Where to read the license that an iNat license code stands for. These are the
+/// links and versions iNat uses. Unknown codes stay as they are.
+fn license_url(code: &str) -> String {
+    match code.to_lowercase().as_str() {
+        "cc0" => "https://creativecommons.org/publicdomain/zero/1.0/".to_string(),
+        "pd" => "https://en.wikipedia.org/wiki/Public_domain".to_string(),
+        "gfdl" => "https://www.gnu.org/copyleft/fdl.html".to_string(),
+        lowercase => match lowercase.strip_prefix("cc-") {
+            Some(terms) => format!("https://creativecommons.org/licenses/{terms}/4.0/"),
+            None => code.to_string(),
+        },
+    }
 }
 
 /// The closest value in https://dwc.tdwg.org/doe/. iNat's captive also means
@@ -243,11 +260,13 @@ impl ArchiveTables for DataPackageTables {
                 row.insert("assertionValue", captive.to_string());
                 self.write("occurrence-assertion", &row)?;
             }
-            if let Some(license) = occurrence.license.as_ref().filter(|l| !l.is_empty()) {
+            if let Some(code) = occurrence.license.as_ref().filter(|l| !l.is_empty()) {
+                let license = license_url(code);
+                row.insert("license", license.clone());
                 row.insert("usagePolicy_pk", license.clone());
                 row.insert("usagePolicy_fk", license.clone());
                 self.write("event-usage-policy", &row)?;
-                if self.licenses.insert(license.clone()) {
+                if self.licenses.insert(license) {
                     self.write("usage-policy", &row)?;
                 }
             }
@@ -558,8 +577,11 @@ mod tests {
         assert_eq!(assertion["assertionType"], "captive");
         assert_eq!(assertion["assertionTypeIRI"], "https://www.inaturalist.org/terms/captive");
         assert_eq!(assertion["assertionValue"], "false");
-        assert_eq!(package.rows("usage-policy")[0]["license"], "cc-by");
-        assert_eq!(package.rows("event-usage-policy")[0]["usagePolicy_fk"], "cc-by");
+        let policy = &package.rows("usage-policy")[0];
+        assert_eq!(policy["license"], "https://creativecommons.org/licenses/by/4.0/");
+        assert_eq!(
+            package.rows("event-usage-policy")[0]["usagePolicy_fk"], policy["usagePolicy_pk"],
+        );
     }
 
     #[tokio::test]
@@ -622,7 +644,40 @@ mod tests {
         assert_eq!(media["mediaType"], "StillImage");
         assert_eq!(media["accessURI"], "https://example.org/7/original.jpg");
         assert_eq!(media["owner"], "kim");
-        assert_eq!(media["license"], "cc0");
+        assert_eq!(media["license"], "https://creativecommons.org/publicdomain/zero/1.0/");
+    }
+
+    #[tokio::test]
+    async fn test_audiovisual_license() {
+        let observation = observation(1);
+        let photo = observation.photos.as_ref().unwrap()[0].clone();
+        let media = Audiovisual::from((&photo, ID, &observation, &HashMap::new()));
+        let dir = tempfile::tempdir().unwrap();
+        let mut tables =
+            DataPackageTables::new(vec![DwcaExtension::Audiovisual], dir.path()).unwrap();
+        tables.add_audiovisual(&[media]).unwrap();
+        let rows: Vec<HashMap<String, String>> =
+            csv::Reader::from_path(dir.path().join("media.csv"))
+                .unwrap()
+                .deserialize()
+                .collect::<csv::Result<_>>()
+                .unwrap();
+        assert_eq!(rows[0]["license"], "https://creativecommons.org/publicdomain/zero/1.0/");
+    }
+
+    #[test]
+    fn test_license_url() {
+        for (code, url) in [
+            ("cc-by-nc-sa", "https://creativecommons.org/licenses/by-nc-sa/4.0/"),
+            ("CC-BY-ND", "https://creativecommons.org/licenses/by-nd/4.0/"),
+            ("cc0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+            ("pd", "https://en.wikipedia.org/wiki/Public_domain"),
+            ("gfdl", "https://www.gnu.org/copyleft/fdl.html"),
+            ("something-new", "something-new"),
+            ("", ""),
+        ] {
+            assert_eq!(license_url(code), url);
+        }
     }
 
     #[tokio::test]
