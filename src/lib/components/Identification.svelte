@@ -9,6 +9,11 @@ const { identification: ident } = $props();
 const accepted = $derived(
   ident.isAcceptedIdentification?.toLowerCase() === 'true',
 );
+
+// DwC-DP has no identificationCurrent, so Chuck writes this status instead
+const withdrawnStatus = $derived(
+  ident.identificationVerificationStatus?.toLowerCase() === 'withdrawn',
+);
 </script>
 
 {#snippet uriLabel(uri: string)}
@@ -26,7 +31,7 @@ const accepted = $derived(
   agentName={ident.identifiedBy}
   agentId={ident.identifiedByID}
   date={ident.dateIdentified}
-  dimmed={ident.identificationCurrent === false}
+  dimmed={ident.identificationCurrent === false || withdrawnStatus}
 >
   {#snippet children()}
     <Taxon item={ident} />
@@ -61,13 +66,14 @@ const accepted = $derived(
           <div class="badge preset-filled-warning-200-800">
             {@render uriLabel(ident.identificationVerificationStatus)}
           </div>
-        {:else if ident.identificationVerificationStatus}
+        {:else if ident.identificationVerificationStatus && !withdrawnStatus}
           <div class="badge preset-filled-surface-200-800">
             {@render uriLabel(ident.identificationVerificationStatus)}
           </div>
         {/if}
-        {#if Object.keys(ident).includes('identificationCurrent')
-          && !ident.identificationCurrent
+        {#if withdrawnStatus
+          || (Object.keys(ident).includes('identificationCurrent')
+            && !ident.identificationCurrent)
         }
           <div class="badge preset-filled-surface-200-800">Withdrawn</div>
         {/if}

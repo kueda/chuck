@@ -70,6 +70,46 @@ test.describe('Darwin Core Data Packages', () => {
     await expect(page.getByText('Accepted', { exact: true })).toHaveCount(1);
   });
 
+  test('dims withdrawn identifications', async ({ page }) => {
+    const [occurrence, ...others] = mockSearchResult.results;
+    await setupMockTauri(page, {
+      archive: { ...mockArchive, format: 'dwcdp' },
+      dataPackage,
+      searchResult: {
+        ...mockSearchResult,
+        results: [
+          {
+            ...occurrence,
+            identifications: [
+              {
+                occurrenceID: '1',
+                scientificName: 'Aus bus',
+                identificationRemarks: 'Old idea',
+                identificationVerificationStatus: 'withdrawn',
+              },
+              {
+                occurrenceID: '1',
+                scientificName: 'Cus dus',
+                identificationRemarks: 'New idea',
+              },
+            ],
+          },
+          ...others,
+        ],
+      },
+    });
+    await page.goto('/');
+    await waitForAppReady(page);
+    await openArchive(page);
+    await page.waitForSelector('.table-cell:has-text("TEST-001")');
+    await page.locator('main .occurrence-item').first().click();
+    await expect(page.getByText('Withdrawn', { exact: true })).toHaveCount(1);
+    const dimmed = page.locator('.opacity-50');
+    await expect(dimmed.filter({ hasText: 'Old idea' })).toHaveCount(1);
+    await expect(page.getByText('New idea')).toBeVisible();
+    await expect(dimmed.filter({ hasText: 'New idea' })).toHaveCount(0);
+  });
+
   test('shows datapackage.json in the metadata viewer', async ({ page }) => {
     await setupMockTauri(page, {
       archive: { ...mockArchive, format: 'dwcdp' },
