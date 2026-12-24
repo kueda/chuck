@@ -32,6 +32,21 @@ pub(crate) struct ZipState(pub Mutex<Option<zip::ZipArchive<std::fs::File>>>);
 #[cfg(desktop)]
 pub(crate) struct ExportArchiveItem(pub tauri::menu::MenuItem<tauri::Wry>);
 
+/// Before iOS 26, web views leave the notch and home indicator out of the
+/// page's height even when the page covers them, so it ends too soon
+#[cfg(target_os = "ios")]
+fn cover_screen(webview: tauri::webview::PlatformWebview) {
+    use objc2::{msg_send, runtime::AnyObject};
+    // UIScrollViewContentInsetAdjustmentNever
+    const NEVER: isize = 2;
+    // Safe because with_webview calls this on the main thread with a WKWebView
+    unsafe {
+        let webview = webview.inner() as *mut AnyObject;
+        let scroll_view: *mut AnyObject = msg_send![webview, scrollView];
+        let _: () = msg_send![scroll_view, setContentInsetAdjustmentBehavior: NEVER];
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -96,6 +111,11 @@ pub fn run() {
             basemap::commands::reverse_geocode,
         ])
         .setup(|app| {
+            #[cfg(target_os = "ios")]
+            if let Some(window) = app.get_webview_window("main") {
+                window.with_webview(cover_screen)?;
+            }
+
             // Initialize auth cache (lazy - won't access keychain until first use)
             app.manage(AuthCache::new());
 

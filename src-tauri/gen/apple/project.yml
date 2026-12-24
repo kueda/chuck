@@ -40,6 +40,9 @@ targets:
       path: chuck-app_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        # Apps built with the iOS 27 SDK can't start without this
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
