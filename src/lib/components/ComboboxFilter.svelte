@@ -147,7 +147,7 @@ function handleInteractOutside() {
 
 <div
   bind:this={containerRef}
-  class="mb-3 p-2 {selectedValue.length > 0 && 'bg-surface-100'}"
+  class="mb-3 p-2 {selectedValue.length > 0 && 'bg-surface-100 dark:bg-surface-950'}"
 >
   <label for={`Combobox-${columnName}`} class="label mb-1">
     <span class="label-text text-sm">{columnName}</span>
@@ -175,7 +175,7 @@ function handleInteractOutside() {
         {#if inputValue}
           <button
             type="button"
-            class="absolute right-2 top-1/2 -translate-y-1/2 hover:bg-gray-100 p-1 rounded"
+            class="absolute right-2 top-1/2 -translate-y-1/2 hover:bg-gray-100 dark:hover:bg-surface-800 p-1 rounded"
             onclick={onClear}
             aria-label="Clear filter"
           >
@@ -193,7 +193,7 @@ function handleInteractOutside() {
             {:else}
               {#each suggestions as suggestion (suggestion)}
                 <Combobox.Item item={{ value: suggestion, label: suggestion }}>
-                  <Combobox.ItemText class="text-sm hover:bg-gray-100 cursor-pointer rounded">
+                  <Combobox.ItemText class="text-sm hover:bg-gray-100 dark:hover:bg-surface-800 cursor-pointer rounded">
                     {suggestion}
                   </Combobox.ItemText>
                   <Combobox.ItemIndicator />

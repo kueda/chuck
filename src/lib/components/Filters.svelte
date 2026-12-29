@@ -180,7 +180,11 @@ function handleSortByChange() {
 
 <div id="Filters" class="mb-4">
   <Accordion multiple collapsible>
-    <Accordion.Item value="sort" class="[&[data-state=open]]:bg-gray-100 p-2 hover:bg-gray-100">
+    <Accordion.Item
+      value="sort"
+      class="p-2 [&[data-state=open]]:bg-gray-100 hover:bg-gray-100
+        dark:[&[data-state=open]]:bg-surface-900 dark:hover:bg-surface-900"
+    >
       <Accordion.ItemTrigger class="flex justify-between items-center p-0 hover:bg-transparent gap-2">
         <ArrowUpDown size={18} />
         <span class="flex justify-start grow-2">Sort</span>
@@ -224,7 +228,8 @@ function handleSortByChange() {
     {#each categoryCounts as { category, activeCount, hasActive } (category.name)}
       <Accordion.Item
         value={category.name}
-        class="p-0 [&[data-state=open]]:bg-gray-100 hover:bg-gray-100"
+        class="p-0 [&[data-state=open]]:bg-gray-100 hover:bg-gray-100
+          dark:[&[data-state=open]]:bg-surface-900 dark:hover:bg-surface-900"
       >
         <Accordion.ItemTrigger class="flex justify-between items-center p-2 hover:bg-transparent gap-2">
           {#if category.icon}

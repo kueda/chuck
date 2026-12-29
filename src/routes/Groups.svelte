@@ -152,7 +152,7 @@ $effect(() => {
                 <button
                   type="button"
                   class="w-full text-sm text-surface-600-400 truncate border-2
-                  border-surface-200-800 grid grid-cols-2 hover:bg-surface-100"
+                  border-surface-200-800 grid grid-cols-2 hover:bg-surface-100 dark:hover:bg-surface-800"
                   onclick={() => handleCountClick(result.value)}
                 >
                   <div class="p-1 text-center bg-surface-200-800">Occurrences</div>

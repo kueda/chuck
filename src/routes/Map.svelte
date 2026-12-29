@@ -275,6 +275,7 @@ onDestroy(() => {
     bottom: 10px;
     left: 10px;
     background: rgba(255, 255, 255, 0.9);
+    color: black;
     padding: 8px 12px;
     border-radius: 4px;
     font-family: monospace;

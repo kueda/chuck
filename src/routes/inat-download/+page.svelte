@@ -296,7 +296,7 @@ onMount(() => {
       </div>
     {:else}
       <div class="flex items-center justify-between">
-        <div class="text-sm text-gray-600">
+        <div class="text-sm text-gray-600 dark:text-gray-400">
           Sign in to access private coordinates (optional)
         </div>
         <button

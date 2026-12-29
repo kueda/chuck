@@ -20,7 +20,7 @@ let {
     return view = e.value || 'table';
   }}
 >
-  <SegmentedControl.Control class="bg-white shadow-lg border-0 p-0 shadow-none">
+  <SegmentedControl.Control class="bg-white dark:bg-surface-950 shadow-lg border-0 p-0 shadow-none">
     <SegmentedControl.Indicator />
     {#if views.includes('table')}
       <SegmentedControl.Item value="table" class="hover:preset-tonal">

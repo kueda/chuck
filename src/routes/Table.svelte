@@ -237,11 +237,11 @@ function handleSortClick(columnField: string, event: MouseEvent) {
   chunks load during normal scrolling. This prevents scroll position resets.
 -->
 <div class="occurrence-table w-full relative">
-  <div class="flex items-center py-2 px-2 border-b font-bold min-w-max sticky top-0 bg-white z-10 shadow-sm overflow-x-auto">
+  <div class="flex items-center py-2 px-2 border-b font-bold min-w-max sticky top-0 bg-white dark:bg-surface-950 z-10 shadow-sm overflow-x-auto">
     <div class="table-header-cell flex flex-row w-8 shrink-0">
       <Popover>
         <Popover.Trigger>
-          <button type="button" class="hover:bg-gray-100 p-1 rounded">
+          <button type="button" class="hover:bg-gray-100 dark:hover:bg-surface-800 p-1 rounded">
             <Columns3Cog size={16} />
           </button>
         </Popover.Trigger>
@@ -260,7 +260,7 @@ function handleSortClick(columnField: string, event: MouseEvent) {
               </div>
               <div class="space-y-1">
                 {#each filteredColumns as column}
-                  <label class="flex items-center gap-2 hover:bg-gray-100 p-2 rounded cursor-pointer">
+                  <label class="flex items-center gap-2 hover:bg-gray-100 dark:hover:bg-surface-800 p-2 rounded cursor-pointer">
                     <input
                       type="checkbox"
                       checked={isColumnVisible(column)}
@@ -295,7 +295,7 @@ function handleSortClick(columnField: string, event: MouseEvent) {
           class="
             table-header-cell
             text-left
-            hover:bg-gray-100
+            hover:bg-gray-100 dark:hover:bg-surface-800
             items-center
             gap-1
             flex
@@ -320,7 +320,7 @@ function handleSortClick(columnField: string, event: MouseEvent) {
                 <ArrowDownIcon size={14} />
               {/if}
             {:else}
-              <ArrowUpDown size={14} class="text-gray-300 hover:text-neutral-500" />
+              <ArrowUpDown size={14} class="text-gray-300 dark:text-gray-500 hover:text-neutral-500 dark:hover:text-neutral-300" />
             {/if}
           </button>
           <button
@@ -366,7 +366,7 @@ function handleSortClick(columnField: string, event: MouseEvent) {
               {#snippet children({ virtualRow, occurrence })}
               <div
                 class={{
-                  "occurrence-item occurrence-row flex items-center py-2 px-2 border-b cursor-pointer hover:bg-gray-100 min-w-max": true,
+                  "occurrence-item occurrence-row flex items-center py-2 px-2 border-b cursor-pointer hover:bg-gray-100 dark:hover:bg-surface-800 min-w-max": true,
                   "outline-2 outline-primary-200": virtualRow.index === drawerState.selectedOccurrenceIndex
                 }}
                 style="height: {virtualRow.size}px;"

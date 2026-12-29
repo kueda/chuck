@@ -296,16 +296,16 @@ const coreFields = {
         <div bind:this={drawerContent} class="px-4 md:px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           {#if loading}
             <div class="flex justify-center items-center h-64">
-              <div class="text-gray-500">Loading...</div>
+              <div class="text-gray-500 dark:text-gray-400">Loading...</div>
             </div>
           {:else if error}
-            <div class="text-red-600">Error: {error}</div>
+            <div class="text-red-600 dark:text-red-400">Error: {error}</div>
           {:else if occurrence}
             <div class="mb-4">
               <h1 class="text-2xl font-bold mb-2">
                 <Taxon item={occurrence} />
               </h1>
-              <div class="flex max-md:flex-wrap text-gray-500 gap-4 max-md:gap-y-1">
+              <div class="flex max-md:flex-wrap text-gray-500 dark:text-gray-400 gap-4 max-md:gap-y-1">
                 <Agent name={occurrence.recordedBy} id={occurrence.recordedByID} />
                 <span class="flex flex-row items-center gap-1 text-nowrap">
                   <Calendar size={16} />
@@ -362,7 +362,7 @@ const coreFields = {
               <h2 class="text-xl font-bold mb-4">What</h2>
               {#if occurrence.occurrenceRemarks}
                 <div class="mb-4">
-                  <dt class="text-sm text-gray-500">occurrenceRemarks</dt>
+                  <dt class="text-sm text-gray-500 dark:text-gray-400">occurrenceRemarks</dt>
                   <dd class="font-medium"><Markup text={occurrence.occurrenceRemarks} /></dd>
                 </div>
               {/if}
@@ -370,7 +370,7 @@ const coreFields = {
                 {#each coreFields.what as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div class="table-row ">
-                      <dt class="table-cell table-auto text-sm text-gray-500">{field}</dt>
+                      <dt class="table-cell table-auto text-sm text-gray-500 dark:text-gray-400">{field}</dt>
                       <dd class="table-cell w-full pb-2 ps-4 font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -395,7 +395,7 @@ const coreFields = {
                 {#each coreFields.where as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>
-                      <dt class="text-sm text-gray-500">{field}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{field}</dt>
                       <dd class="font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -409,7 +409,7 @@ const coreFields = {
                 {#each coreFields.when as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>
-                      <dt class="text-sm text-gray-500">{field}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{field}</dt>
                       <dd class="font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -423,7 +423,7 @@ const coreFields = {
                 {#each coreFields.who as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>
-                      <dt class="text-sm text-gray-500">{field}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{field}</dt>
                       <dd class="font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -453,7 +453,7 @@ const coreFields = {
                 {#each Object.entries(occurrence) as [key, value]}
                   {#if value && !['multimedia', 'audiovisual', 'identifications', 'comments'].includes(key)}
                     <div>
-                      <dt class="text-sm text-gray-500">{key}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{key}</dt>
                       <dd class="font-medium text-sm break-words"><Markup text={value.toString()} /></dd>
                     </div>
                   {/if}

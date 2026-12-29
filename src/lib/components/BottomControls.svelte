@@ -9,6 +9,6 @@ interface Props {
 const { children }: Props = $props();
 </script>
 
-<div class="bg-white shrink justify-between flex flex-row items-center gap-2 pt-2">
+<div class="bg-white dark:bg-surface-950 shrink justify-between flex flex-row items-center gap-2 pt-2">
   {@render children()}
 </div>

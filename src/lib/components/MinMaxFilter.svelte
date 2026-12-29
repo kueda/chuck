@@ -32,7 +32,7 @@ function handleClearMax() {
 }
 </script>
 
-<div class="mb-3 p-2 {hasRange ? 'bg-surface-100' : ''}">
+<div class="mb-3 p-2 {hasRange ? 'bg-surface-100 dark:bg-surface-950' : ''}">
   <span class="label-text text-sm">{columnName}</span>
   <div class="flex gap-2 mt-1">
     <div class="relative flex-1">
@@ -48,7 +48,7 @@ function handleClearMax() {
         <button
           type="button"
           class="absolute right-2 top-1/2 -translate-y-1/2
-            hover:bg-gray-100 p-1 rounded"
+            hover:bg-gray-100 dark:hover:bg-surface-800 p-1 rounded"
           onclick={handleClearMin}
           aria-label="Clear minimum"
         >
@@ -69,7 +69,7 @@ function handleClearMax() {
         <button
           type="button"
           class="absolute right-2 top-1/2 -translate-y-1/2
-            hover:bg-gray-100 p-1 rounded"
+            hover:bg-gray-100 dark:hover:bg-surface-800 p-1 rounded"
           onclick={handleClearMax}
           aria-label="Clear maximum"
         >

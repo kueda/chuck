@@ -635,7 +635,7 @@ onMount(() => {
     <aside
       class={[
         'flex flex-col md:relative md:pe-4 md:w-82',
-        'max-md:fixed max-md:inset-0 max-md:z-40 max-md:bg-white',
+        'max-md:fixed max-md:inset-0 max-md:z-40 max-md:bg-white max-md:dark:bg-surface-950',
         'max-md:p-4 max-md:pt-[max(1rem,env(safe-area-inset-top))]',
         'max-md:pb-[max(1rem,env(safe-area-inset-bottom))]',
         !filtersOpen && 'max-md:hidden',
@@ -892,7 +892,7 @@ onMount(() => {
 
 {#if overlay}
   <div
-    class="fixed inset-0 z-40 bg-white flex flex-col
+    class="fixed inset-0 z-40 bg-white dark:bg-surface-950 flex flex-col
       pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
   >
     <button
