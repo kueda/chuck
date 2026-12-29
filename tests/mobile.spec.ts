@@ -225,6 +225,25 @@ test.describe('Photos on phones', () => {
   const width = async (page: Page) =>
     (await page.getByAltText('Full size').boundingBox())?.width ?? 0;
 
+  test('are in two columns in an occurrence', async ({ page }) => {
+    // They're hidden behind the photo that's open
+    const photos = page
+      .getByTestId('occurrence-drawer')
+      .getByRole('button', { name: 'Photo', includeHidden: true });
+    await expect(photos).toHaveCount(2);
+    for (const width of [320, 360, PHONE.width, 430]) {
+      await page.setViewportSize({ ...PHONE, width });
+      await expect(async () => {
+        const first = await photos.first().boundingBox();
+        const second = await photos.last().boundingBox();
+        if (!first || !second) throw new Error('No photos');
+        expect(second.y).toBe(first.y);
+        expect(second.x).toBeGreaterThan(first.x + first.width);
+        expect(second.x + second.width).toBeCloseTo(width - first.x, 0);
+      }).toPass({ timeout: 3000 });
+    }
+  });
+
   test('fit the screen', async ({ page }) => {
     await expect(async () => {
       expect(await width(page)).toBeLessThanOrEqual(PHONE.width);

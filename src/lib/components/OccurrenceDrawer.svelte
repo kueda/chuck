@@ -323,7 +323,7 @@ const coreFields = {
             {#if occurrence.multimedia?.length || occurrence.audiovisual?.length}
               <section class="mb-8">
                 <h2 class="text-xl font-bold mb-4">Media</h2>
-                <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,0.5fr))] gap-4">
+                <div class="grid grid-cols-[repeat(auto-fit,minmax(min(200px,calc(50%-0.5rem)),0.5fr))] gap-4">
                   {#each occurrence.multimedia || [] as media}
                     {@const photoUrl = getPhotoUrl(media)}
                     {#if photoUrl}
