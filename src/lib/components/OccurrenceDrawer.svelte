@@ -235,6 +235,11 @@ const coreFields = {
 };
 </script>
 
+<!-- Lets long names wrap between words, e.g. coordinateUncertainty / InMeters -->
+{#snippet label(name: string)}
+  {#each name.match(/[A-Z]*[^A-Z]+|[A-Z]+/g) ?? [] as word, i}{#if i > 0}<wbr />{/if}{word}{/each}
+{/snippet}
+
 <Dialog
   {open}
   closeOnInteractOutside={true}
@@ -293,7 +298,7 @@ const coreFields = {
         </header>
 
         <!-- Content -->
-        <div bind:this={drawerContent} class="px-4 md:px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div bind:this={drawerContent} class="break-words px-4 md:px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           {#if loading}
             <div class="flex justify-center items-center h-64">
               <div class="text-gray-500 dark:text-gray-400">Loading...</div>
@@ -395,7 +400,7 @@ const coreFields = {
                 {#each coreFields.where as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>
-                      <dt class="text-sm text-gray-500 dark:text-gray-400">{field}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{@render label(field)}</dt>
                       <dd class="font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -409,7 +414,7 @@ const coreFields = {
                 {#each coreFields.when as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>
-                      <dt class="text-sm text-gray-500 dark:text-gray-400">{field}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{@render label(field)}</dt>
                       <dd class="font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -423,7 +428,7 @@ const coreFields = {
                 {#each coreFields.who as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>
-                      <dt class="text-sm text-gray-500 dark:text-gray-400">{field}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{@render label(field)}</dt>
                       <dd class="font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -453,8 +458,8 @@ const coreFields = {
                 {#each Object.entries(occurrence) as [key, value]}
                   {#if value && !['multimedia', 'audiovisual', 'identifications', 'comments'].includes(key)}
                     <div>
-                      <dt class="text-sm text-gray-500 dark:text-gray-400">{key}</dt>
-                      <dd class="font-medium text-sm break-words"><Markup text={value.toString()} /></dd>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{@render label(key)}</dt>
+                      <dd class="font-medium text-sm"><Markup text={value.toString()} /></dd>
                     </div>
                   {/if}
                 {/each}

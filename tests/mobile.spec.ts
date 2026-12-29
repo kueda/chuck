@@ -95,6 +95,70 @@ test.describe('Phones', () => {
     await expect(card(page)).toBeVisible();
   });
 
+  test("keep an occurrence's properties apart", async ({ page }) => {
+    const [occurrence, ...others] = mockSearchResult.results;
+    await setupMockTauri(page, {
+      searchResult: {
+        ...mockSearchResult,
+        results: [
+          {
+            ...occurrence,
+            coordinateUncertaintyInMeters: '41',
+            verbatimLocality: 'https://example.com/a-long-link-with-no-spaces',
+          },
+          ...others,
+        ],
+      },
+    });
+    await page.goto('/');
+    await waitForAppReady(page);
+    await openArchive(page);
+    await card(page).click();
+    const drawer = page.getByTestId('occurrence-drawer');
+    await drawer.getByText('All Fields').click();
+    const label = drawer.locator('dt', {
+      hasText: /^coordinateUncertaintyInMeters$/,
+    });
+    await expect(label).toHaveCount(2);
+
+    for (const width of [320, PHONE.width]) {
+      await page.setViewportSize({ ...PHONE, width });
+      const overflowing = await drawer
+        .locator('dl.grid')
+        .locator('dt, dd')
+        .evaluateAll((elements) =>
+          elements
+            .filter((element) => element.scrollWidth > element.clientWidth)
+            .map((element) => element.textContent),
+        );
+      expect(overflowing).toEqual([]);
+
+      // Labels should only wrap between words
+      const lines = await label.first().evaluate((element) => {
+        const lines = new Map<number, string>();
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const text = walker.currentNode as Text;
+          for (let i = 0; i < text.length; i++) {
+            const range = document.createRange();
+            range.setStart(text, i);
+            range.setEnd(text, i + 1);
+            const top = Math.round(range.getBoundingClientRect().top);
+            lines.set(top, (lines.get(top) ?? '') + text.data[i]);
+          }
+        }
+        return [...lines.values()];
+      });
+      expect(lines.length).toBeGreaterThan(1);
+      expect(lines.slice(1).filter((line) => !/^[A-Z]/.test(line))).toEqual([]);
+    }
+
+    // Abbreviations are one word
+    await expect(
+      drawer.locator('dt', { hasText: /^occurrenceID$/ }).locator('wbr'),
+    ).toHaveCount(1);
+  });
+
   test('Back still works after closing an occurrence', async ({ page }) => {
     await start(page);
     await openArchive(page);
