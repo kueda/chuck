@@ -667,20 +667,20 @@ onMount(() => {
         <div class="flex flex-row shrink-0">
         <button
           type="button"
-          class="btn hover:preset-tonal md:hidden"
+          class="btn hover:preset-tonal md:hidden shrink-0"
           aria-label="Filters"
           onclick={() => (filtersOpen = true)}
         >
           <SlidersHorizontal size={18} />
         </button>
-        <Tabs.List class="border-b border-surface-200-800 md:px-4 mb-0 flex flex-row grow">
-          <Tabs.Trigger value="occurrences" class="btn hover:preset-tonal grow">
-            <Grid3x3 size={18} />
-            Occurrences
+        <Tabs.List class="border-b border-surface-200-800 md:px-4 mb-0 flex flex-row grow min-w-0">
+          <Tabs.Trigger value="occurrences" class="btn hover:preset-tonal grow min-w-0 max-md:px-2">
+            <Grid3x3 size={18} class="shrink-0 max-md:hidden" />
+            <span class="truncate">Occurrences</span>
           </Tabs.Trigger>
-          <Tabs.Trigger value="groups" class="btn hover:preset-tonal grow">
-            <Combine size={18} />
-            Groups
+          <Tabs.Trigger value="groups" class="btn hover:preset-tonal grow min-w-0 max-md:px-2">
+            <Combine size={18} class="shrink-0 max-md:hidden" />
+            <span class="truncate">Groups</span>
           </Tabs.Trigger>
           <Tabs.Indicator class="bg-surface-950-50" />
         </Tabs.List>
@@ -692,7 +692,7 @@ onMount(() => {
               else overlay = details.value as Overlay;
             }}
           >
-            <Menu.Trigger class="btn hover:preset-tonal" aria-label="More">
+            <Menu.Trigger class="btn hover:preset-tonal shrink-0" aria-label="More">
               <EllipsisVertical size={18} />
             </Menu.Trigger>
             <Portal>

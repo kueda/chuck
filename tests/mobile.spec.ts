@@ -100,6 +100,27 @@ test.describe('Phones', () => {
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThan(PHONE.height);
   });
 
+  test('keep menus on screen with large text', async ({ page }) => {
+    await start(page);
+    await openArchive(page);
+    for (const fontSize of ['16px', '20px', '24px']) {
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, fontSize);
+      for (const width of [320, 360, PHONE.width]) {
+        await page.setViewportSize({ ...PHONE, width });
+        for (const name of ['Filters', 'More']) {
+          const box = await page.getByRole('button', { name }).boundingBox();
+          if (!box) throw new Error(`No ${name} button`);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+          // It should still be wide enough to tap
+          expect(box.width).toBeGreaterThanOrEqual(40);
+        }
+      }
+    }
+  });
+
   test('show filters when asked', async ({ page }) => {
     await start(page);
     await openArchive(page);
