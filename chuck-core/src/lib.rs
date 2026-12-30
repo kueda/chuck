@@ -7,6 +7,7 @@ pub mod darwin_core;
 pub mod downloader;
 pub mod dwca_extension;
 pub mod merge;
+pub mod replace_file;
 
 pub use archive_format::ArchiveFormat;
 pub use dwca_extension::DwcaExtension;

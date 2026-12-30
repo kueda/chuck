@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::path::Path;
 
+use chuck_core::replace_file::replace_file;
 use tempfile::NamedTempFile;
 use zip::write::{FileOptions, ZipWriter};
 use zip::CompressionMethod;
@@ -30,11 +31,9 @@ pub(super) fn create_zip(dest: &Path) -> Result<ZipWriter<NamedTempFile>> {
 }
 
 pub(super) fn save_zip(zip: ZipWriter<NamedTempFile>, dest: &Path) -> Result<()> {
-    zip.finish()
-        .map_err(ChuckError::ArchiveExtraction)?
-        .persist(dest)
-        .map_err(|e| ChuckError::FileWrite { path: dest.to_path_buf(), source: e.error })?;
-    Ok(())
+    let file = zip.finish().map_err(ChuckError::ArchiveExtraction)?;
+    replace_file(file, dest)
+        .map_err(|source| ChuckError::FileWrite { path: dest.to_path_buf(), source })
 }
 
 /// Copies media embedded in the open archive. Missing files are ignored.
