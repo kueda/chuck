@@ -825,6 +825,26 @@ impl Database {
         (select_fields, where_clause, where_interpolations, order_clause)
     }
 
+    /// Lists the columns needed to show some fields of a sorted page of
+    /// occurrences. Sorting is much slower with every column of a wide archive.
+    fn page_columns(&self, search_params: &SearchParams, fields: Option<&[String]>) -> String {
+        let is_known = |field: &&str| Occurrence::FIELD_NAMES.contains(field);
+        let mut columns: Vec<&str> =
+            fields.unwrap_or_default().iter().map(|f| f.as_str()).filter(is_known).collect();
+        // sql_parts selects everything in this case
+        if columns.is_empty() {
+            return "*".to_string();
+        }
+        // Extension rows get matched to this
+        if !self.extension_tables.is_empty() {
+            columns.push(&self.core_id_column);
+        }
+        columns.extend(search_params.sort_by.as_deref().filter(is_known));
+        columns.sort();
+        columns.dedup();
+        columns.into_iter().map(Self::quote_identifier).collect::<Vec<_>>().join(", ")
+    }
+
     /// Searches for occurrences, returning up to the specified limit starting at offset
     pub fn search(
         &self,
@@ -833,6 +853,7 @@ impl Database {
         search_params: SearchParams,
         fields: Option<Vec<String>>,
     ) -> Result<crate::commands::archive::SearchResult> {
+        let page_columns = self.page_columns(&search_params, fields.as_deref());
         let (
             select_fields,
             where_clause,
@@ -858,7 +879,8 @@ impl Database {
         // doesn't have to load extension rows for every matching occurrence.
         let select_query = format!(
             "WITH page AS MATERIALIZED (
-                SELECT * FROM occurrences{where_clause}{order_clause} LIMIT ? OFFSET ?
+                SELECT {page_columns}
+                FROM occurrences{where_clause}{order_clause} LIMIT ? OFFSET ?
             )
             SELECT {select_fields} FROM page AS occurrences{order_clause}"
         );
@@ -2622,6 +2644,51 @@ mod tests {
             Some(false),
             "Result should have captive=false"
         );
+    }
+
+    /// Archives can have over 100 columns, so sorting all of them to show a few
+    /// is slow
+    #[test]
+    fn test_search_only_reads_columns_it_needs() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let conn = duckdb::Connection::open(temp_dir.path().join("test.db")).unwrap();
+        let unused: String =
+            (0..60).map(|i| format!(", md5((i * {i})::VARCHAR) AS unused{i}")).collect();
+        conn.execute_batch(&format!(
+            "CREATE TABLE occurrences AS
+                SELECT 'obs' || lpad(i::VARCHAR, 5, '0') AS occurrenceID,
+                    'Aus bus' AS scientificName, 100000 - i AS individualCount{unused}
+                FROM range(50000) r(i);
+            CREATE TABLE multimedia AS SELECT 'obs30000' AS occurrenceID, 'a.jpg' AS identifier;
+            CHECKPOINT;
+            SET threads = 2;
+            SET temp_directory = '';
+            SET memory_limit = '40MB';",
+        ))
+        .unwrap();
+        let db = Database {
+            conn,
+            core_id_column: "occurrenceID".to_string(),
+            extension_tables: vec![(
+                chuck_core::DwcaExtension::SimpleMultimedia,
+                "occurrenceID".to_string(),
+            )],
+        };
+
+        // Sorts by a column that isn't one of the fields
+        let params = SearchParams {
+            sort_by: Some("individualCount".to_string()),
+            sort_direction: Some("DESC".to_string()),
+            ..Default::default()
+        };
+        let fields = Some(vec!["scientificName".to_string()]);
+        let result = db.search(2, 30000, params, fields).unwrap();
+
+        assert_eq!(result.total, 50000);
+        assert_eq!(result.results[0]["multimedia"][0]["identifier"], "a.jpg");
+        assert_eq!(result.results[1]["multimedia"], serde_json::json!([]));
+        assert_eq!(result.results[0]["scientificName"], "Aus bus");
+        assert_eq!(result.results[0].len(), 2);
     }
 
     /// Building media for every occurrence instead of just the ones on the page
