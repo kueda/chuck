@@ -525,32 +525,41 @@ function extractTermName(uri: string): string {
   return hashParts[hashParts.length - 1];
 }
 
+function hasText(node: Node) {
+  return (
+    (node.nodeType === Node.TEXT_NODE ||
+      node.nodeType === Node.CDATA_SECTION_NODE) &&
+    node.textContent?.trim() !== ''
+  );
+}
+
+function indent(element: Element, depth = 0) {
+  const children = [...element.childNodes];
+  // Adding whitespace around text would change what it says
+  if (children.some(hasText)) return;
+  const kept = children.filter((node) => node.nodeType !== Node.TEXT_NODE);
+  if (kept.length === 0) return;
+  const newline = `\n${'  '.repeat(depth)}`;
+  element.replaceChildren(
+    ...kept.flatMap((node) => [`${newline}  `, node]),
+    newline,
+  );
+  for (const child of element.children) indent(child, depth + 1);
+}
+
 // Works fine except it doesn't indent attributes... which doesn't seem to be
 // something most 3rd parties support either.
 //
-// https://stackoverflow.com/a/47317538
+// This doesn't use XSLT because browsers are removing it:
+// https://developer.chrome.com/docs/web-platform/deprecating-xslt
 export function prettify(xml: string) {
-  const xmlDoc = new DOMParser().parseFromString(xml, 'application/xml');
-  const xsltDoc = new DOMParser().parseFromString(
-    [
-      // describes how we want to modify the XML - indent everything
-      '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform">',
-      '  <xsl:strip-space elements="*"/>',
-      '  <xsl:template match="para[content-style][not(text())]">', // change to just text() to strip space in text nodes
-      '    <xsl:value-of select="normalize-space(.)"/>',
-      '  </xsl:template>',
-      '  <xsl:template match="node()|@*">',
-      '    <xsl:copy><xsl:apply-templates select="node()|@*"/></xsl:copy>',
-      '  </xsl:template>',
-      '  <xsl:output indent="yes"/>',
-      '</xsl:stylesheet>',
-    ].join('\n'),
-    'application/xml',
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.querySelector('parsererror')) return xml;
+  indent(doc.documentElement);
+  const declaration = xml.match(/^\s*(<\?xml\s.*?\?>)/s)?.[1];
+  const serializer = new XMLSerializer();
+  const nodes = [...doc.childNodes].map((node) =>
+    serializer.serializeToString(node),
   );
-
-  const xsltProcessor = new XSLTProcessor();
-  xsltProcessor.importStylesheet(xsltDoc);
-  return new XMLSerializer().serializeToString(
-    xsltProcessor.transformToDocument(xmlDoc),
-  );
+  return [declaration, ...nodes].filter(Boolean).join('\n');
 }
