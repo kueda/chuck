@@ -7,6 +7,7 @@ use tempfile::NamedTempFile;
 use zip::write::{FileOptions, ZipWriter};
 use zip::CompressionMethod;
 
+use crate::dwca::find_in_zip;
 use crate::error::{ChuckError, Result};
 
 /// Starts a ZIP that `save_zip` will move to `dest`. It can't be written there
@@ -46,8 +47,8 @@ pub(super) fn copy_embedded_files(
     }
     let Ok(file) = File::open(storage_dir.join("archive.zip")) else { return };
     let Ok(mut source) = zip::ZipArchive::new(file) else { return };
-    for path in paths {
-        let path = path.replace('\\', "/");
+    for original in paths {
+        let path = original.replace('\\', "/");
         let path = path.trim_start_matches("./");
         let lower = path.to_lowercase();
         let method = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
@@ -56,7 +57,8 @@ pub(super) fn copy_embedded_files(
             CompressionMethod::Deflated
         };
         let options = FileOptions::<()>::default().compression_method(method);
-        if let Ok(mut file) = source.by_name(path)
+        if let Ok(index) = find_in_zip(&source, original)
+            && let Ok(mut file) = source.by_index(index)
             && zip.start_file(path, options).is_ok()
                 && let Err(e) = std::io::copy(&mut file, zip) {
                     log::warn!("Failed to export {path}: {e}");

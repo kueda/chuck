@@ -114,13 +114,13 @@ where
 }
 
 impl DataPackage {
-    /// Parses the tables Chuck reads
+    /// Parses the tables Chuck reads, apart from any optional ones it can't make
+    /// sense of
     pub fn parse(json: &str) -> Result<Self> {
         Self::parse_resources(json, false)
     }
 
-    /// Parses every table, apart from any unsupported ones Chuck can't make
-    /// sense of
+    /// Parses every table, apart from any optional ones Chuck can't make sense of
     pub fn parse_all(json: &str) -> Result<Self> {
         Self::parse_resources(json, true)
     }
@@ -137,17 +137,17 @@ impl DataPackage {
         let mut resources = Vec::new();
         for value in descriptor.resources {
             // Unsupported resources can have any shape, so don't parse them
-            let is_supported = value
-                .get("name")
-                .and_then(|name| name.as_str())
-                .is_some_and(|name| SUPPORTED_RESOURCES.contains(&name));
+            let name = value.get("name").and_then(|name| name.as_str()).map(String::from);
+            let name = name.as_deref();
+            let is_supported = name.is_some_and(|name| SUPPORTED_RESOURCES.contains(&name));
             if !is_supported && !include_unsupported {
                 continue;
             }
+            // Occurrences are the only table Chuck can't do without
             match Resource::parse(value) {
                 Ok(resource) => resources.push(resource),
-                Err(e) if is_supported => return Err(e),
-                Err(e) => log::warn!("Ignoring resource: {e}"),
+                Err(e) if name == Some("occurrence") => return Err(e),
+                Err(e) => log::warn!("Ignoring resource {name:?}: {e}"),
             }
         }
         Ok(Self { resources })
@@ -751,6 +751,82 @@ mod tests {
         ])
         .into_archive();
         assert_eq!(archive.core_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn test_ignores_optional_tables_it_cannot_parse() {
+        let descriptor = r#"{"resources": [
+            {"name": "occurrence", "path": "occurrence.csv"},
+            {
+                "name": "media", "path": "media.csv",
+                "schema": {"fields": [], "foreignKeys": [{"fields": "agent_fk"}]}
+            },
+            {"name": "comment", "path": "../comment.csv"}
+        ]}"#;
+        let archive = Package::new(&[
+            ("datapackage.json", descriptor),
+            ("occurrence.csv", "occurrence_pk,sex\no1,male\n"),
+            ("media.csv", "media_pk,occurrence_fk\nm1,o1\n"),
+        ])
+        .into_archive();
+        assert_eq!(rows(&archive)[0]["sex"], "male");
+    }
+
+    #[test]
+    fn test_groups_occurrences_when_media_have_no_urls() {
+        let archive = Package::new(&[
+            ("datapackage.json", &bare_descriptor(&[
+                ("occurrence", "occurrence.csv"),
+                ("media", "media.csv"),
+                ("occurrence-media", "occurrence-media.csv"),
+            ])),
+            ("occurrence.csv", "occurrence_pk,sex\no1,male\n"),
+            ("media.csv", "media_pk,caption\nm1,A bird\n"),
+            ("occurrence-media.csv", "media_fk,occurrence_fk\nm1,o1\n"),
+        ])
+        .into_archive();
+        assert_eq!(rows(&archive)[0]["multimedia"][0]["description"], "A bird");
+
+        let groups =
+            archive.aggregate_by_field("sex", &SearchParams::default(), None).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].value.as_deref(), Some("male"));
+        assert_eq!(groups[0].photo_url, None);
+    }
+
+    #[test]
+    fn test_only_offers_columns_that_can_be_searched() {
+        let archive = Package::new(&[
+            ("datapackage.json", &bare_descriptor(&[
+                ("event", "event.csv"),
+                ("occurrence", "occurrence.csv"),
+            ])),
+            ("event.csv", "event_pk,eventCategory,eventDate\ne1,occurrence,2026-01-02\n"),
+            ("occurrence.csv", "occurrence_pk,event_fk,sex\no1,e1,male\n"),
+        ])
+        .into_archive();
+        let columns = columns(&archive);
+        assert!(!columns.contains(&"eventCategory".to_string()));
+        assert!(columns.contains(&"eventDate".to_string()));
+        let core_id_column = archive.info().unwrap().core_id_column;
+        assert!(columns.contains(&core_id_column));
+        // It should still be visible in the occurrence's details
+        assert_eq!(archive.get_occurrence("o1").unwrap()["eventCategory"], "occurrence");
+    }
+
+    #[test]
+    fn test_finds_media_with_relative_paths() {
+        let archive = Package::new(&[
+            ("datapackage.json", &bare_descriptor(&[("occurrence", "occurrence.csv")])),
+            ("occurrence.csv", "occurrence_pk,sex\no1,male\n"),
+            ("photos/1.jpg", "one"),
+            ("./photos/2.jpg", "two"),
+        ])
+        .into_archive();
+        for (path, content) in [("./photos/1.jpg", "one"), ("./photos/2.jpg", "two")] {
+            let photo = archive.get_photo(path).unwrap();
+            assert_eq!(std::fs::read_to_string(photo).unwrap(), content);
+        }
     }
 
     #[test]

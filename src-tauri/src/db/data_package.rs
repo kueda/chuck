@@ -274,10 +274,15 @@ fn create_multimedia(conn: &Connection, media: &TableView, core_id: &str) -> Res
                 .filter_map(|source| media.column(source))
                 .map(|column| format!("m.{}", quote(column)))
                 .collect();
-            if sources.is_empty() {
+            let value = if !sources.is_empty() {
+                format!("COALESCE({})", sources.join(", "))
+            } else if *name == "identifier" {
+                // Grouping needs this column
+                "NULL::VARCHAR".to_string()
+            } else {
                 return None;
-            }
-            Some(format!(", COALESCE({}) AS {}", sources.join(", "), quote(name)))
+            };
+            Some(format!(", {value} AS {}", quote(name)))
         })
         .collect();
     conn.execute(
