@@ -663,6 +663,19 @@ fn extract_archive(
     Ok(())
 }
 
+/// Finds a file in a zip from the path an archive's data uses for it, which can
+/// have backslashes or start with ./ even if the name in the zip doesn't
+pub(crate) fn find_in_zip<R: std::io::Read + std::io::Seek>(
+    zip: &zip::ZipArchive<R>,
+    path: &str,
+) -> Result<usize> {
+    // ZIP files use forward slashes
+    let path = path.replace('\\', "/");
+    zip.index_for_name(&path)
+        .or_else(|| zip.index_for_name(path.trim_start_matches("./")))
+        .ok_or(ChuckError::ArchiveExtraction(zip::result::ZipError::FileNotFound))
+}
+
 /// Extracts a single file from the archive to a target path
 /// Returns the size of the extracted file in bytes
 pub(crate) fn extract_single_file(
@@ -677,13 +690,9 @@ pub(crate) fn extract_single_file(
 
     let mut archive = zip::ZipArchive::new(file).map_err(ChuckError::ArchiveExtraction)?;
 
-    // Normalize backslashes to forward slashes (ZIP files use forward slashes)
-    let normalized_path = file_path_in_zip.replace('\\', "/");
-
     // Find the file in the archive by name
-    let zip_file = archive
-        .by_name(&normalized_path)
-        .map_err(ChuckError::ArchiveExtraction)?;
+    let index = find_in_zip(&archive, file_path_in_zip)?;
+    let zip_file = archive.by_index(index).map_err(ChuckError::ArchiveExtraction)?;
 
     // Create parent directories if needed
     if let Some(p) = target_path.parent()

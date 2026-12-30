@@ -459,6 +459,8 @@ impl Database {
     }
 
     /// Returns a list of all column names in the occurrences table
+    /// Gets the columns people can view, sort, group, and filter by. That's only
+    /// the ones queries allow, so it leaves out any nonstandard columns.
     pub fn get_available_columns(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
             "SELECT column_name FROM information_schema.columns \
@@ -470,7 +472,13 @@ impl Database {
             row.get(0)
         })?.collect::<std::result::Result<Vec<_>, _>>()?;
 
-        Ok(columns)
+        Ok(columns
+            .into_iter()
+            .filter(|column| {
+                *column == self.core_id_column
+                    || Occurrence::FIELD_NAMES.contains(&column.as_str())
+            })
+            .collect())
     }
 
     pub fn core_id_column(&self) -> &str {

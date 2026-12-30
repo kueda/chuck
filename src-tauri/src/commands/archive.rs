@@ -8,7 +8,7 @@ use gtk::prelude::{BinExt, Cast, GtkWindowExt, HeaderBarExt};
 #[cfg(target_os = "linux")]
 use gtk::{EventBox, HeaderBar};
 
-use crate::dwca::{Archive, ArchiveFormat, DESCRIPTOR_FILENAME};
+use crate::dwca::{find_in_zip, Archive, ArchiveFormat, DESCRIPTOR_FILENAME};
 use crate::error::{ChuckError, Result};
 use crate::photo_cache::PhotoCache;
 use crate::search_params::SearchParams;
@@ -385,7 +385,6 @@ pub fn get_photo(
         return Ok(cached_path.to_string_lossy().to_string());
     }
 
-    let normalized_path = photo_path.replace('\\', "/");
     let cached_file_path = photo_cache.get_cache_path(&photo_path);
 
     if let Some(p) = cached_file_path.parent()
@@ -415,9 +414,8 @@ pub fn get_photo(
         }
 
         let zip = guard.as_mut().unwrap();
-        let zip_file = zip
-            .by_name(&normalized_path)
-            .map_err(ChuckError::ArchiveExtraction)?;
+        let index = find_in_zip(zip, &photo_path)?;
+        let zip_file = zip.by_index(index).map_err(ChuckError::ArchiveExtraction)?;
 
         let outfile = std::fs::File::create(&cached_file_path).map_err(|e| ChuckError::FileOpen {
             path: cached_file_path.clone(),
