@@ -6,6 +6,7 @@ use chrono::NaiveDate;
 use crate::chuck_metadata::{ChuckMetadata, parse_pub_date_from_xml};
 use crate::api::params::parse_url_params;
 use crate::darwin_core::{
+    data_package::{self, DESCRIPTOR_FILENAME},
     meta::generate_eml,
     meta::Metadata,
     occurrence::Occurrence,
@@ -15,8 +16,8 @@ use crate::darwin_core::{
     comment::Comment,
 };
 use crate::downloader::{Downloader, DownloadProgress, DownloadStage};
-use crate::merge::{merge_csv_streams, merge_extension_csv_streams};
-use crate::DwcaExtension;
+use crate::merge::merge_extension_csv_streams;
+use crate::{ArchiveFormat, DwcaExtension};
 
 /// Infer which DwC-A extensions are present in a ZIP archive by checking for
 /// the corresponding CSV filenames.
@@ -58,6 +59,18 @@ fn extensions_from_zip<R: std::io::Read + std::io::Seek>(
     extensions
 }
 
+/// An archive with both descriptors is a DwC-A, same as when Chuck opens one
+fn format_from_zip<R: std::io::Read + std::io::Seek>(
+    archive: &zip::ZipArchive<R>,
+) -> ArchiveFormat {
+    let has = |name: &str| archive.index_for_name(name).is_some();
+    if has(DESCRIPTOR_FILENAME) && !has("meta.xml") {
+        ArchiveFormat::DwcDp
+    } else {
+        ArchiveFormat::DwcA
+    }
+}
+
 /// Returns true if the ZIP archive contains any files under `media/`.
 pub fn archive_has_media(zip_path: &str) -> Result<bool, Box<dyn std::error::Error>> {
     let file = std::fs::File::open(zip_path)?;
@@ -67,6 +80,7 @@ pub fn archive_has_media(zip_path: &str) -> Result<bool, Box<dyn std::error::Err
 
 /// All metadata needed by the update UI, read in a single zip open.
 pub struct ArchivePreview {
+    pub format: ArchiveFormat,
     pub inat_query: Option<String>,
     pub pub_date: Option<String>,
     pub extensions: Vec<DwcaExtension>,
@@ -85,19 +99,22 @@ pub fn read_archive_preview(
 
     // Collect names from the central directory (already in memory after
     // ZipArchive::new). This avoids the per-entry seeks that by_index() causes.
+    let format = format_from_zip(&archive);
     let extensions = extensions_from_zip(&archive);
     let has_media = archive.file_names().any(|name| name.starts_with("media/"));
 
-    let inat_query = match archive.by_name("chuck.json") {
+    let chuck_metadata: Option<ChuckMetadata> = match archive.by_name("chuck.json") {
         Ok(mut entry) => {
             let mut contents = String::new();
             std::io::Read::read_to_string(&mut entry, &mut contents)?;
-            let meta: ChuckMetadata = serde_json::from_str(&contents)?;
-            meta.inat_query
+            Some(serde_json::from_str(&contents)?)
         }
         Err(zip::result::ZipError::FileNotFound) => None,
         Err(e) => return Err(e.into()),
     };
+    let (inat_query, chosen_extensions) =
+        chuck_metadata.map_or((None, None), |meta| (meta.inat_query, meta.extensions));
+    let extensions = chosen_extensions.unwrap_or(extensions);
 
     let pub_date = match archive.by_name("eml.xml") {
         Ok(mut entry) => {
@@ -109,26 +126,7 @@ pub fn read_archive_preview(
         Err(e) => return Err(e.into()),
     };
 
-    Ok(ArchivePreview { inat_query, pub_date, extensions, has_media })
-}
-
-/// Read a CSV stream into a `HashMap<id_at_col, row>` (one row per id).
-/// Used for occurrence.csv where each observation has exactly one row.
-fn read_updates_map_from_reader<R: std::io::Read>(
-    reader: R,
-    id_col: usize,
-) -> Result<HashMap<String, Vec<String>>, Box<dyn std::error::Error>> {
-    let mut rdr = csv::ReaderBuilder::new()
-        .has_headers(true)
-        .from_reader(reader);
-    Ok(rdr
-        .records()
-        .filter_map(|r| r.ok())
-        .filter_map(|r| {
-            let id = r.get(id_col).map(String::from)?;
-            Some((id, r.iter().map(String::from).collect()))
-        })
-        .collect())
+    Ok(ArchivePreview { format, inat_query, pub_date, extensions, has_media })
 }
 
 /// Read a CSV stream into a `HashMap<id_at_col, Vec<rows>>`, grouping all rows
@@ -194,7 +192,7 @@ pub fn updated_since_from_pub_date(pub_date: &str) -> Result<String, Box<dyn std
     Ok(updated_since.format("%Y-%m-%d").to_string())
 }
 
-/// Update a Chuck DwC-A archive in place by fetching observations updated since
+/// Update a Chuck archive in place, keeping its format, by fetching observations updated since
 /// the archive's `pubDate` and merging them into the existing records.
 ///
 /// Errors if:
@@ -227,7 +225,7 @@ where
     // --- Download updates to a temp archive ---
     let updates_tmp = tempfile::NamedTempFile::new()?;
     let updates_path = updates_tmp.path().to_str().unwrap().to_string();
-    let downloader = Downloader::new(params, extensions, fetch_media, jwt);
+    let downloader = Downloader::new(params, extensions, fetch_media, jwt).format(preview.format);
     let callback_for_merge = progress_callback.clone();
     downloader.execute(&updates_path, progress_callback, cancel_token).await?;
 
@@ -259,15 +257,21 @@ fn merge_archive_into(
     use zip::write::{FileOptions, ZipWriter};
     use zip::CompressionMethod;
 
-    let csv_filenames: HashSet<&str> = [
-        Occurrence::FILENAME,
-        Multimedia::FILENAME,
-        Audiovisual::FILENAME,
-        Identification::FILENAME,
-        Comment::FILENAME,
-    ]
-    .into_iter()
-    .collect();
+    let preview = read_archive_preview(existing_zip)?;
+    // Index of the column that says what each CSV's rows belong to
+    let id_columns: HashMap<String, usize> = match preview.format {
+        ArchiveFormat::DwcA => [
+            Occurrence::FILENAME,
+            Multimedia::FILENAME,
+            Audiovisual::FILENAME,
+            Identification::FILENAME,
+            Comment::FILENAME,
+        ]
+        .into_iter()
+        .map(|name| (name.to_string(), 0))
+        .collect(),
+        ArchiveFormat::DwcDp => data_package::id_columns(),
+    };
 
     let options: FileOptions<()> = FileOptions::default()
         .compression_method(CompressionMethod::Deflated)
@@ -277,10 +281,9 @@ fn merge_archive_into(
         .unix_permissions(0o644);
 
     // --- Pass 1: Build CSV update maps and media filename set from updates ZIP ---
-    // occurrence.csv: one row per id → HashMap<id, row>
-    // extension CSVs: many rows per coreid → HashMap<coreid, Vec<rows>>
-    let mut occ_map: HashMap<String, Vec<String>> = HashMap::new();
-    let mut ext_maps: HashMap<String, GroupedMap> = HashMap::new();
+    // CSVs can have many rows per id → HashMap<id, Vec<rows>>
+    let mut csv_maps: HashMap<String, GroupedMap> =
+        id_columns.keys().map(|name| (name.clone(), GroupedMap::new())).collect();
     let mut media_in_updates: HashSet<String> = HashSet::new();
     {
         let updates_file = std::fs::File::open(updates_zip)?;
@@ -288,13 +291,21 @@ fn merge_archive_into(
         for i in 0..updates_archive.len() {
             let mut entry = updates_archive.by_index(i)?;
             let name = entry.name().to_string();
-            if name == Occurrence::FILENAME {
-                occ_map = read_updates_map_from_reader(&mut entry, 0)?;
-            } else if csv_filenames.contains(name.as_str()) {
-                ext_maps.insert(name, read_grouped_updates_from_reader(&mut entry, 0)?);
+            if let Some(id_column) = id_columns.get(&name) {
+                csv_maps.insert(name, read_grouped_updates_from_reader(&mut entry, *id_column)?);
             } else if name.starts_with("media/") {
                 media_in_updates.insert(name);
             }
+        }
+    }
+
+    // An updated observation might not have any rows in some CSVs, e.g. if its
+    // photos were removed, in which case its existing rows should go. IDs of
+    // other things, like media, never match an observation's.
+    let updated_ids: Vec<String> = csv_maps[Occurrence::FILENAME].keys().cloned().collect();
+    for map in csv_maps.values_mut() {
+        for id in &updated_ids {
+            map.entry(id.clone()).or_default();
         }
     }
 
@@ -328,18 +339,15 @@ fn merge_archive_into(
                     inat_query: Some(original_inat_query.to_string()),
                 };
                 zip_out.start_file(&name, options)?;
-                zip_out.write_all(generate_eml(&new_metadata).as_bytes())?;
-            } else if name == "meta.xml" {
+                zip_out.write_all(generate_eml(&new_metadata, preview.format).as_bytes())?;
+            } else if name == "meta.xml" || name == DESCRIPTOR_FILENAME {
                 zip_out.start_file(&name, options)?;
                 std::io::copy(&mut entry, &mut zip_out)?;
-            } else if name == Occurrence::FILENAME {
+            } else if let Some(id_column) = id_columns.get(&name) {
                 zip_out.start_file(&name, options)?;
-                merge_csv_streams(&mut entry, &mut zip_out, &occ_map, 0)?;
-            } else if csv_filenames.contains(name.as_str()) {
-                let empty_map = HashMap::new();
-                let updates = ext_maps.get(&name).unwrap_or(&empty_map);
-                zip_out.start_file(&name, options)?;
-                merge_extension_csv_streams(&mut entry, &mut zip_out, updates, 0)?;
+                merge_extension_csv_streams(
+                    &mut entry, &mut zip_out, &csv_maps[&name], *id_column,
+                )?;
             } else if name.starts_with("media/") && !media_in_updates.contains(&name) {
                 zip_out.start_file(&name, media_options)?;
                 std::io::copy(&mut entry, &mut zip_out)?;
@@ -371,9 +379,10 @@ fn merge_archive_into(
     }
 
     // Write fresh chuck.json preserving the original (non-updated_since) query
-    let chuck_json = serde_json::json!({ "inat_query": original_inat_query }).to_string();
+    let chuck_metadata =
+        ChuckMetadata::new(original_inat_query, preview.format, &preview.extensions);
     zip_out.start_file("chuck.json", options)?;
-    zip_out.write_all(chuck_json.as_bytes())?;
+    zip_out.write_all(serde_json::to_string(&chuck_metadata)?.as_bytes())?;
 
     let tmp_output = zip_out.finish()?;
     tmp_output.persist(output_path_obj).map_err(|e| e.error)?;
@@ -1011,5 +1020,147 @@ mod tests {
         assert_eq!(preview.pub_date, Some("2025-06-01".to_string()));
         assert!(preview.extensions.is_empty());
         assert!(!preview.has_media);
+    }
+
+    #[test]
+    fn test_merge_removes_rows_an_updated_observation_no_longer_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
+        build_test_zip_with_extra_csv(
+            &path("existing.zip"),
+            "id,name\n1,a\n2,b\n",
+            "taxon_id=1",
+            "2026-01-01",
+            Multimedia::FILENAME,
+            "coreid,identifier\n1,http://photo_a\n2,http://photo_b\n",
+        );
+        build_test_zip_with_extra_csv(
+            &path("updates.zip"),
+            "id,name\n1,a\n",
+            "taxon_id=1",
+            "2026-01-02",
+            Multimedia::FILENAME,
+            "coreid,identifier\n",
+        );
+
+        merge_archive_into(
+            &path("existing.zip"), &path("updates.zip"), &path("out.zip"), "taxon_id=1", &|_| {},
+        )
+        .unwrap();
+
+        assert_eq!(
+            read_csv_rows_from_zip(&path("out.zip"), Multimedia::FILENAME),
+            ["2,http://photo_b"]
+        );
+    }
+
+    /// Writes a data package with one photo per observation, given each
+    /// observation's ID, license, and photo ID
+    async fn build_data_package(path: &str, observations: &[(i32, &str, Option<i32>)]) {
+        use crate::darwin_core::ArchiveBuilder;
+        use crate::downloader::convert_to_photo_multimedia;
+        use inaturalist::models::{Observation, ObservationTaxon, Photo};
+
+        let observations: Vec<Observation> = observations
+            .iter()
+            .map(|(id, license, photo_id)| Observation {
+                id: Some(*id),
+                license_code: Some(license.to_string()),
+                captive: Some(false),
+                taxon: Some(Box::new(ObservationTaxon {
+                    name: Some("Aus bus".to_string()),
+                    ..Default::default()
+                })),
+                photos: Some(
+                    photo_id
+                        .map(|id| Photo { id: Some(id), ..Default::default() })
+                        .into_iter()
+                        .collect(),
+                ),
+                ..Default::default()
+            })
+            .collect();
+        let metadata = Metadata {
+            abstract_lines: vec!["Criteria".to_string()],
+            inat_query: Some("taxon_id=1".to_string()),
+        };
+        let mut builder = ArchiveBuilder::with_format(
+            ArchiveFormat::DwcDp,
+            vec![DwcaExtension::SimpleMultimedia],
+            metadata,
+            Path::new(path),
+        )
+        .unwrap();
+        let occurrences: Vec<Occurrence> = observations.iter().map(Occurrence::from).collect();
+        builder.add_occurrences(&occurrences).await.unwrap();
+        let media = convert_to_photo_multimedia(&observations, &HashMap::new());
+        builder.add_multimedia(&media).await.unwrap();
+        builder.build().await.unwrap();
+    }
+
+    fn read_column(zip_path: &str, table: &str, column: &str) -> Vec<String> {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(zip_path).unwrap()).unwrap();
+        let file = zip.by_name(&format!("{table}.csv")).unwrap();
+        let mut values: Vec<String> = csv::Reader::from_reader(file)
+            .deserialize()
+            .map(|row| row.map(|mut row: HashMap<String, String>| row.remove(column).unwrap()))
+            .collect::<csv::Result<_>>()
+            .unwrap();
+        values.sort();
+        values
+    }
+
+    #[tokio::test]
+    async fn test_merge_data_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
+        // Observations 1 and 2 share a photo, which gets removed from 1
+        build_data_package(
+            &path("existing.zip"),
+            &[(3, "cc0", Some(9)), (2, "cc-by", Some(7)), (1, "cc-by", Some(7))],
+        )
+        .await;
+        build_data_package(
+            &path("updates.zip"),
+            &[(4, "cc0", Some(7)), (1, "cc-by-nc", None)],
+        )
+        .await;
+
+        let out = path("out.zip");
+        merge_archive_into(
+            &path("existing.zip"), &path("updates.zip"), &out, "taxon_id=1", &|_| {},
+        )
+        .unwrap();
+
+        let id = |id: i32| format!("https://www.inaturalist.org/observations/{id}");
+        let photo = |id: i32| format!("http://www.inaturalist.org/photos/{id}");
+        let ids = [id(1), id(2), id(3), id(4)];
+        let by = "https://creativecommons.org/licenses/by/4.0/";
+        let by_nc = "https://creativecommons.org/licenses/by-nc/4.0/";
+        let cc0 = "https://creativecommons.org/publicdomain/zero/1.0/";
+        assert_eq!(read_column(&out, "event", "event_pk"), ids);
+        assert_eq!(read_column(&out, "occurrence", "occurrence_pk"), ids);
+        assert_eq!(read_column(&out, "identification", "occurrence_fk"), ids);
+        assert_eq!(read_column(&out, "occurrence-assertion", "occurrence_fk"), ids);
+        assert_eq!(read_column(&out, "occurrence-media", "occurrence_fk"), ids[1..]);
+        assert_eq!(read_column(&out, "media", "media_pk"), [photo(7), photo(9)]);
+        assert_eq!(
+            read_column(&out, "event-usage-policy", "usagePolicy_fk"),
+            [by_nc, by, cc0, cc0]
+        );
+        assert_eq!(
+            read_column(&out, "usage-policy", "usagePolicy_pk"),
+            [by_nc, by, cc0]
+        );
+        // It can be updated again
+        let preview = read_archive_preview(&out).unwrap();
+        assert_eq!(preview.format, ArchiveFormat::DwcDp);
+        assert_eq!(preview.inat_query.as_deref(), Some("taxon_id=1"));
+        assert_eq!(preview.extensions, [DwcaExtension::SimpleMultimedia]);
+        assert!(preview.pub_date.is_some());
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        assert!(zip.by_name("datapackage.json").is_ok());
+        let eml = std::io::read_to_string(zip.by_name("eml.xml").unwrap()).unwrap();
+        assert!(eml.contains("Data Package") && eml.contains("Criteria"));
     }
 }

@@ -8,7 +8,7 @@ use gtk::prelude::{BinExt, Cast, GtkWindowExt, HeaderBarExt};
 #[cfg(target_os = "linux")]
 use gtk::{EventBox, HeaderBar};
 
-use crate::dwca::Archive;
+use crate::dwca::{find_in_zip, Archive, ArchiveFormat, DESCRIPTOR_FILENAME};
 use crate::error::{ChuckError, Result};
 use crate::photo_cache::PhotoCache;
 use crate::search_params::SearchParams;
@@ -27,6 +27,8 @@ pub enum ArchiveOpenProgress {
 #[derive(Debug, Clone, Serialize)]
 pub struct ArchiveInfo {
     pub name: String,
+
+    pub format: ArchiveFormat,
 
     #[serde(rename = "coreCount")]
     pub core_count: usize,
@@ -53,9 +55,11 @@ pub struct XmlFile {
 #[derive(Debug, Serialize)]
 pub struct ArchiveMetadata {
     pub xml_files: Vec<XmlFile>,
+    /// Contents of datapackage.json, if this is a Darwin Core Data Package
+    pub data_package: Option<String>,
 }
 
-/// Internal function to get all XML metadata files from storage directory
+/// Internal function to get all metadata files from storage directory
 fn get_metadata_from_storage(storage_dir: &Path) -> Result<ArchiveMetadata> {
     let mut xml_files = Vec::new();
 
@@ -63,8 +67,8 @@ fn get_metadata_from_storage(storage_dir: &Path) -> Result<ArchiveMetadata> {
     if let Ok(entries) = std::fs::read_dir(storage_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) == Some("xml") {
-                if let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
+            if path.extension().and_then(|s| s.to_str()) == Some("xml")
+                && let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
                     match std::fs::read_to_string(&path) {
                         Ok(content) => {
                             xml_files.push(XmlFile {
@@ -77,7 +81,6 @@ fn get_metadata_from_storage(storage_dir: &Path) -> Result<ArchiveMetadata> {
                         }
                     }
                 }
-            }
         }
     }
 
@@ -92,7 +95,9 @@ fn get_metadata_from_storage(storage_dir: &Path) -> Result<ArchiveMetadata> {
         }
     });
 
-    Ok(ArchiveMetadata { xml_files })
+    let data_package = std::fs::read_to_string(storage_dir.join(DESCRIPTOR_FILENAME)).ok();
+
+    Ok(ArchiveMetadata { xml_files, data_package })
 }
 
 pub(crate) fn get_archives_dir<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<PathBuf> {
@@ -163,11 +168,10 @@ pub async fn open_archive(
         Ok(Ok((archive, zip_archive))) => {
             let info = archive.info()?;
 
-            if let Some(zip) = zip_archive {
-                if let Ok(mut guard) = app.state::<ZipState>().0.lock() {
+            if let Some(zip) = zip_archive
+                && let Ok(mut guard) = app.state::<ZipState>().0.lock() {
                     *guard = Some(zip);
                 }
-            }
 
             // Emit completion event
             app.emit(
@@ -181,6 +185,8 @@ pub async fn open_archive(
             // Set window title from Rust for reliable cross-platform behavior.
             // The JS setTitle() call does not work on Linux (Ubuntu).
             set_archive_window_title(&window, &info);
+            #[cfg(desktop)]
+            update_export_menu(&app, &info);
 
             Ok(info)
         }
@@ -223,6 +229,20 @@ pub fn get_opened_file(app: tauri::AppHandle) -> Option<String> {
     state.0.lock().ok()?.take()
 }
 
+/// Archives get exported in their own format, so make the menu item say which
+#[cfg(desktop)]
+fn update_export_menu(app: &tauri::AppHandle, info: &ArchiveInfo) {
+    if let Some(item) = app.try_state::<crate::ExportArchiveItem>() {
+        let text = match info.format {
+            ArchiveFormat::DwcA => "DarwinCore Archive...",
+            ArchiveFormat::DwcDp => "Darwin Core Data Package...",
+        };
+        if let Err(e) = item.0.set_text(text) {
+            log::warn!("Failed to update the export menu: {e}");
+        }
+    }
+}
+
 fn set_archive_window_title(window: &tauri::WebviewWindow, info: &ArchiveInfo) {
     let title = format!("{} \u{2013} {} occurrences", info.name, info.core_count);
     if let Err(e) = window.set_title(&title) {
@@ -258,6 +278,8 @@ pub fn current_archive(app: tauri::AppHandle) -> Result<ArchiveInfo> {
     })?.info()?;
     // Set window title in a spawned task to avoid interfering with the command response.
     // Using WebviewWindow as a command parameter breaks the return value in Tauri 2.
+    #[cfg(desktop)]
+    update_export_menu(&app, &info);
     let app_clone = app;
     let info_clone = info.clone();
     tauri::async_runtime::spawn(async move {
@@ -363,17 +385,15 @@ pub fn get_photo(
         return Ok(cached_path.to_string_lossy().to_string());
     }
 
-    let normalized_path = photo_path.replace('\\', "/");
     let cached_file_path = photo_cache.get_cache_path(&photo_path);
 
-    if let Some(p) = cached_file_path.parent() {
-        if !p.exists() {
+    if let Some(p) = cached_file_path.parent()
+        && !p.exists() {
             std::fs::create_dir_all(p).map_err(|e| ChuckError::DirectoryCreate {
                 path: p.to_path_buf(),
                 source: e,
             })?;
         }
-    }
 
     // Use the shared ZipArchive so the central directory is only parsed once.
     // Initialise lazily here if open_archive hasn't run yet (e.g. after restart).
@@ -394,9 +414,8 @@ pub fn get_photo(
         }
 
         let zip = guard.as_mut().unwrap();
-        let zip_file = zip
-            .by_name(&normalized_path)
-            .map_err(ChuckError::ArchiveExtraction)?;
+        let index = find_in_zip(zip, &photo_path)?;
+        let zip_file = zip.by_index(index).map_err(ChuckError::ArchiveExtraction)?;
 
         let outfile = std::fs::File::create(&cached_file_path).map_err(|e| ChuckError::FileOpen {
             path: cached_file_path.clone(),
@@ -546,5 +565,16 @@ mod metadata_tests {
         assert_eq!(metadata.xml_files[0].content, meta_content);
 
         std::fs::remove_dir_all(&temp_dir).ok();
+    }
+
+    #[test]
+    fn test_get_archive_metadata_includes_data_package() {
+        let storage_dir = tempfile::tempdir().unwrap();
+        std::fs::write(storage_dir.path().join("datapackage.json"), "{}").unwrap();
+        std::fs::write(storage_dir.path().join("eml.xml"), "<eml/>").unwrap();
+
+        let metadata = get_metadata_from_storage(storage_dir.path()).unwrap();
+        assert_eq!(metadata.data_package.as_deref(), Some("{}"));
+        assert_eq!(metadata.xml_files.len(), 1);
     }
 }

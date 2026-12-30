@@ -501,31 +501,26 @@ pub fn build_params(
 pub fn extract_criteria(params: &observations_api::ObservationsGetParams) -> Vec<String> {
     let mut criteria = Vec::new();
 
-    if let Some(ref values) = params.taxon_id {
-        if !values.is_empty() {
+    if let Some(ref values) = params.taxon_id
+        && !values.is_empty() {
             criteria.push(format!("taxon_id: {}", values.join(", ")));
         }
-    }
-    if let Some(ref values) = params.taxon_name {
-        if !values.is_empty() {
+    if let Some(ref values) = params.taxon_name
+        && !values.is_empty() {
             criteria.push(format!("taxon_name: {}", values.join(", ")));
         }
-    }
-    if let Some(ref values) = params.user_id {
-        if !values.is_empty() {
+    if let Some(ref values) = params.user_id
+        && !values.is_empty() {
             criteria.push(format!("user_id: {}", values.join(", ")));
         }
-    }
-    if let Some(ref values) = params.user_login {
-        if !values.is_empty() {
+    if let Some(ref values) = params.user_login
+        && !values.is_empty() {
             criteria.push(format!("user_login: {}", values.join(", ")));
         }
-    }
-    if let Some(ref values) = params.place_id {
-        if !values.is_empty() {
+    if let Some(ref values) = params.place_id
+        && !values.is_empty() {
             criteria.push(format!("place_id: {}", values.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ")));
         }
-    }
     if let Some(ref value) = params.lat {
         criteria.push(format!("lat: {value}"));
     }

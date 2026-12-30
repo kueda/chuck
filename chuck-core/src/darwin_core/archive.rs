@@ -7,34 +7,44 @@ use zip::CompressionMethod;
 use crate::darwin_core::{
     audiovisual::Audiovisual,
     comment::Comment,
+    data_package::DataPackageTables,
     identification::Identification,
     meta::{self, Metadata},
     multimedia::Multimedia,
     occurrence::Occurrence,
 };
+use crate::chuck_metadata::ChuckMetadata;
+use crate::ArchiveFormat;
 
-/// A DarwinCore Archive builder that can stream occurrence records and generate a compliant ZIP archive
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+/// An archive's records, in the tables a particular format calls for
+pub(super) trait ArchiveTables: Send {
+    fn add_occurrences(&mut self, occurrences: &[Occurrence]) -> Result<()>;
+    fn add_multimedia(&mut self, multimedia: &[Multimedia]) -> Result<()>;
+    fn add_audiovisual(&mut self, audiovisual: &[Audiovisual]) -> Result<()>;
+    fn add_identifications(&mut self, identifications: &[Identification]) -> Result<()>;
+    fn add_comments(&mut self, comments: &[Comment]) -> Result<()>;
+
+    /// Adds the tables and the file that describes them to the ZIP
+    fn finish(
+        self: Box<Self>,
+        zip: &mut ZipWriter<File>,
+        options: FileOptions<()>,
+        metadata: &Metadata,
+    ) -> Result<()>;
+}
+
+/// An archive builder that can stream occurrence records and generate a compliant ZIP archive,
+/// either a DarwinCore Archive or a Darwin Core Data Package
 pub struct ArchiveBuilder {
     temp_dir: TempDir,
     zip: ZipWriter<File>,
     /// The final destination path; the ZIP is written to a temp file and renamed here on success.
     output_path: PathBuf,
-    occurrence_writer: csv::Writer<File>,
-    multimedia_writer: Option<csv::Writer<File>>,
-    audiovisual_writer: Option<csv::Writer<File>>,
-    identification_writer: Option<csv::Writer<File>>,
-    comment_writer: Option<csv::Writer<File>>,
-    enabled_extensions: Vec<crate::DwcaExtension>,
-    record_count: u64,
-    multimedia_count: u64,
-    audiovisual_count: u64,
-    identification_count: u64,
-    comment_count: u64,
-    occurrence_file_path: PathBuf,
-    multimedia_file_path: PathBuf,
-    audiovisual_file_path: PathBuf,
-    identification_file_path: PathBuf,
-    comment_file_path: PathBuf,
+    format: ArchiveFormat,
+    extensions: Vec<crate::DwcaExtension>,
+    tables: Box<dyn ArchiveTables>,
     metadata: Metadata,
 }
 
@@ -46,14 +56,19 @@ impl ArchiveBuilder {
         dwc_extensions: Vec<crate::DwcaExtension>,
         metadata: Metadata,
         output_path: &Path,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    ) -> Result<Self> {
+        Self::with_format(ArchiveFormat::DwcA, dwc_extensions, metadata, output_path)
+    }
+
+    /// Like `new`, but for an archive in any format
+    pub fn with_format(
+        format: ArchiveFormat,
+        dwc_extensions: Vec<crate::DwcaExtension>,
+        metadata: Metadata,
+        output_path: &Path,
+    ) -> Result<Self> {
         let base_dir = output_path.parent().unwrap_or(Path::new("."));
         let temp_dir = TempDir::new_in(base_dir)?;
-        let occurrence_file_path = temp_dir.path().join("occurrence.csv");
-        let multimedia_file_path = temp_dir.path().join("multimedia.csv");
-        let audiovisual_file_path = temp_dir.path().join("audiovisual.csv");
-        let identification_file_path = temp_dir.path().join("identification.csv");
-        let comment_file_path = temp_dir.path().join("comment.csv");
 
         // Create media staging directory inside temp dir
         let media_dir_path = temp_dir.path().join("media");
@@ -66,36 +81,21 @@ impl ArchiveBuilder {
         let zip_file = File::create(&zip_temp_path)?;
         let zip = ZipWriter::new(zip_file);
 
-        // Create CSV writer for occurrence records
-        let occurrence_file = File::create(&occurrence_file_path)?;
-        let mut occurrence_writer = csv::WriterBuilder::new()
-            .has_headers(true)
-            .from_writer(occurrence_file);
-
-        // Write CSV headers
-        occurrence_writer.write_record(Occurrence::csv_headers())?;
-        occurrence_writer.flush()?;
+        let extensions = dwc_extensions.clone();
+        let tables: Box<dyn ArchiveTables> = match format {
+            ArchiveFormat::DwcA => Box::new(DwcaTables::new(dwc_extensions, temp_dir.path())?),
+            ArchiveFormat::DwcDp => {
+                Box::new(DataPackageTables::new(dwc_extensions, temp_dir.path())?)
+            }
+        };
 
         Ok(Self {
             temp_dir,
             zip,
             output_path: output_path.to_path_buf(),
-            occurrence_writer,
-            multimedia_writer: None,
-            audiovisual_writer: None,
-            identification_writer: None,
-            comment_writer: None,
-            enabled_extensions: dwc_extensions,
-            record_count: 0,
-            multimedia_count: 0,
-            audiovisual_count: 0,
-            identification_count: 0,
-            comment_count: 0,
-            occurrence_file_path,
-            multimedia_file_path,
-            audiovisual_file_path,
-            identification_file_path,
-            comment_file_path,
+            format,
+            extensions,
+            tables,
             metadata,
         })
     }
@@ -111,7 +111,7 @@ impl ArchiveBuilder {
     pub fn add_media_from_temp(
         &mut self,
         rel_zip_path: &str,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<()> {
         // ZIP spec requires forward slashes; normalize Windows backslashes.
         // Using the normalized form for the local path too ensures this works cross-platform
         // (on non-Windows, Path::join does not treat backslashes as separators).
@@ -131,7 +131,123 @@ impl ArchiveBuilder {
     }
 
     /// Add a batch of DarwinCore occurrences to the archive
-    pub async fn add_occurrences(&mut self, occurrences: &[Occurrence]) -> Result<(), Box<dyn std::error::Error>> {
+    pub async fn add_occurrences(&mut self, occurrences: &[Occurrence]) -> Result<()> {
+        self.tables.add_occurrences(occurrences)
+    }
+
+    /// Add a batch of DarwinCore multimedia records to the archive
+    pub async fn add_multimedia(&mut self, multimedia: &[Multimedia]) -> Result<()> {
+        self.tables.add_multimedia(multimedia)
+    }
+
+    /// Add a batch of DarwinCore audiovisual records to the archive
+    pub async fn add_audiovisual(&mut self, audiovisual: &[Audiovisual]) -> Result<()> {
+        self.tables.add_audiovisual(audiovisual)
+    }
+
+    /// Add a batch of DarwinCore identification records to the archive
+    pub async fn add_identifications(&mut self, identifications: &[Identification]) -> Result<()> {
+        self.tables.add_identifications(identifications)
+    }
+
+    /// Add a batch of DarwinCore comment records to the archive
+    pub async fn add_comments(&mut self, comments: &[Comment]) -> Result<()> {
+        self.tables.add_comments(comments)
+    }
+
+    /// Finish writing the archive. All media must have been added via `add_media_from_temp`
+    /// before calling this; only CSV files and metadata are written here.
+    pub async fn build(mut self) -> Result<()> {
+        let options: FileOptions<()> = FileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .unix_permissions(0o644);
+
+        // Add eml.xml to ZIP
+        self.zip.start_file("eml.xml", options)?;
+        self.zip.write_all(meta::generate_eml(&self.metadata, self.format).as_bytes())?;
+
+        // Add chuck.json if inat_query is set
+        if let Some(ref inat_query) = self.metadata.inat_query {
+            let chuck_metadata = ChuckMetadata::new(inat_query, self.format, &self.extensions);
+            self.zip.start_file("chuck.json", options)?;
+            self.zip.write_all(serde_json::to_string(&chuck_metadata)?.as_bytes())?;
+        }
+
+        self.tables.finish(&mut self.zip, options, &self.metadata)?;
+
+        // Finish ZIP (writes central directory)
+        let zip_temp_path = self.temp_dir.path().join("archive.zip");
+        self.zip.finish()?;
+
+        // Rename the temp ZIP to the final output path. Both are on the same filesystem
+        // so this is an atomic rename on most systems.
+        std::fs::rename(&zip_temp_path, &self.output_path)?;
+
+        Ok(())
+    }
+}
+
+/// The core and extension files of a DarwinCore Archive
+struct DwcaTables {
+    occurrence_writer: csv::Writer<File>,
+    multimedia_writer: Option<csv::Writer<File>>,
+    audiovisual_writer: Option<csv::Writer<File>>,
+    identification_writer: Option<csv::Writer<File>>,
+    comment_writer: Option<csv::Writer<File>>,
+    enabled_extensions: Vec<crate::DwcaExtension>,
+    record_count: u64,
+    multimedia_count: u64,
+    audiovisual_count: u64,
+    identification_count: u64,
+    comment_count: u64,
+    occurrence_file_path: PathBuf,
+    multimedia_file_path: PathBuf,
+    audiovisual_file_path: PathBuf,
+    identification_file_path: PathBuf,
+    comment_file_path: PathBuf,
+}
+
+impl DwcaTables {
+    fn new(enabled_extensions: Vec<crate::DwcaExtension>, dir: &Path) -> Result<Self> {
+        let occurrence_file_path = dir.join("occurrence.csv");
+        let multimedia_file_path = dir.join("multimedia.csv");
+        let audiovisual_file_path = dir.join("audiovisual.csv");
+        let identification_file_path = dir.join("identification.csv");
+        let comment_file_path = dir.join("comment.csv");
+
+        // Create CSV writer for occurrence records
+        let occurrence_file = File::create(&occurrence_file_path)?;
+        let mut occurrence_writer = csv::WriterBuilder::new()
+            .has_headers(true)
+            .from_writer(occurrence_file);
+
+        // Write CSV headers
+        occurrence_writer.write_record(Occurrence::csv_headers())?;
+        occurrence_writer.flush()?;
+
+        Ok(Self {
+            occurrence_writer,
+            multimedia_writer: None,
+            audiovisual_writer: None,
+            identification_writer: None,
+            comment_writer: None,
+            enabled_extensions,
+            record_count: 0,
+            multimedia_count: 0,
+            audiovisual_count: 0,
+            identification_count: 0,
+            comment_count: 0,
+            occurrence_file_path,
+            multimedia_file_path,
+            audiovisual_file_path,
+            identification_file_path,
+            comment_file_path,
+        })
+    }
+}
+
+impl ArchiveTables for DwcaTables {
+    fn add_occurrences(&mut self, occurrences: &[Occurrence]) -> Result<()> {
         for occurrence in occurrences {
             self.occurrence_writer.write_record(occurrence.to_csv_record())?;
             self.record_count += 1;
@@ -142,8 +258,7 @@ impl ArchiveBuilder {
         Ok(())
     }
 
-    /// Add a batch of DarwinCore multimedia records to the archive
-    pub async fn add_multimedia(&mut self, multimedia: &[Multimedia]) -> Result<(), Box<dyn std::error::Error>> {
+    fn add_multimedia(&mut self, multimedia: &[Multimedia]) -> Result<()> {
         if multimedia.is_empty() {
             return Ok(());
         }
@@ -174,8 +289,7 @@ impl ArchiveBuilder {
         Ok(())
     }
 
-    /// Add a batch of DarwinCore audiovisual records to the archive
-    pub async fn add_audiovisual(&mut self, audiovisual: &[Audiovisual]) -> Result<(), Box<dyn std::error::Error>> {
+    fn add_audiovisual(&mut self, audiovisual: &[Audiovisual]) -> Result<()> {
         if audiovisual.is_empty() {
             return Ok(());
         }
@@ -206,8 +320,7 @@ impl ArchiveBuilder {
         Ok(())
     }
 
-    /// Add a batch of DarwinCore identification records to the archive
-    pub async fn add_identifications(&mut self, identifications: &[Identification]) -> Result<(), Box<dyn std::error::Error>> {
+    fn add_identifications(&mut self, identifications: &[Identification]) -> Result<()> {
         if identifications.is_empty() {
             return Ok(());
         }
@@ -238,11 +351,10 @@ impl ArchiveBuilder {
         Ok(())
     }
 
-    /// Add a batch of DarwinCore comment records to the archive
-    pub async fn add_comments(
+    fn add_comments(
         &mut self,
         comments: &[Comment],
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<()> {
         if comments.is_empty() {
             return Ok(());
         }
@@ -273,72 +385,43 @@ impl ArchiveBuilder {
         Ok(())
     }
 
-    /// Finish writing the archive. All media must have been added via `add_media_from_temp`
-    /// before calling this; only CSV files and metadata are written here.
-    pub async fn build(mut self) -> Result<(), Box<dyn std::error::Error>> {
+    fn finish(
+        mut self: Box<Self>,
+        zip: &mut ZipWriter<File>,
+        options: FileOptions<()>,
+        _metadata: &Metadata,
+    ) -> Result<()> {
         // Ensure all CSV data is written
         self.occurrence_writer.flush()?;
-        drop(self.occurrence_writer); // Close the file
 
         // Close multimedia writer if it exists
         if let Some(mut writer) = self.multimedia_writer.take() {
             writer.flush()?;
-            drop(writer);
         }
 
         // Close audiovisual writer if it exists
         if let Some(mut writer) = self.audiovisual_writer.take() {
             writer.flush()?;
-            drop(writer);
         }
 
         // Close identification writer if it exists
         if let Some(mut writer) = self.identification_writer.take() {
             writer.flush()?;
-            drop(writer);
         }
 
         // Close comment writer if it exists
         if let Some(mut writer) = self.comment_writer.take() {
             writer.flush()?;
-            drop(writer);
         }
 
         // Generate meta.xml (includes extensions based on enabled extensions and record counts)
-        let meta_xml = meta::generate_meta_xml(&self.enabled_extensions);
-        let meta_file_path = self.temp_dir.path().join("meta.xml");
-        std::fs::write(&meta_file_path, meta_xml)?;
-
-        // Generate EML metadata
-        let eml_xml = meta::generate_eml(&self.metadata);
-        let eml_file_path = self.temp_dir.path().join("eml.xml");
-        std::fs::write(&eml_file_path, eml_xml)?;
-
-        let options: FileOptions<()> = FileOptions::default()
-            .compression_method(CompressionMethod::Deflated)
-            .unix_permissions(0o644);
-
-        // Add meta.xml to ZIP
-        self.zip.start_file("meta.xml", options)?;
-        let meta_content = std::fs::read(&meta_file_path)?;
-        self.zip.write_all(&meta_content)?;
-
-        // Add eml.xml to ZIP
-        self.zip.start_file("eml.xml", options)?;
-        let eml_content = std::fs::read(&eml_file_path)?;
-        self.zip.write_all(&eml_content)?;
-
-        // Add chuck.json if inat_query is set
-        if let Some(ref inat_query) = self.metadata.inat_query {
-            let chuck_json = serde_json::json!({ "inat_query": inat_query }).to_string();
-            self.zip.start_file("chuck.json", options)?;
-            self.zip.write_all(chuck_json.as_bytes())?;
-        }
+        zip.start_file("meta.xml", options)?;
+        zip.write_all(meta::generate_meta_xml(&self.enabled_extensions).as_bytes())?;
 
         // Add occurrence.csv to ZIP
-        self.zip.start_file("occurrence.csv", options)?;
+        zip.start_file("occurrence.csv", options)?;
         let occurrence_content = std::fs::read(&self.occurrence_file_path)?;
-        self.zip.write_all(&occurrence_content)?;
+        zip.write_all(&occurrence_content)?;
 
         // Add extension CSVs to ZIP for all enabled extensions, even if empty
         let ext_specs: &[(crate::DwcaExtension, &str, &std::path::Path, Vec<&str>)] = &[
@@ -380,17 +463,9 @@ impl ArchiveBuilder {
                 wtr.write_record(headers)?;
                 wtr.flush()?;
             }
-            self.zip.start_file(*zip_name, options)?;
-            self.zip.write_all(&std::fs::read(file_path)?)?;
+            zip.start_file(*zip_name, options)?;
+            zip.write_all(&std::fs::read(file_path)?)?;
         }
-
-        // Finish ZIP (writes central directory)
-        let zip_temp_path = self.temp_dir.path().join("archive.zip");
-        self.zip.finish()?;
-
-        // Rename the temp ZIP to the final output path. Both are on the same filesystem
-        // so this is an atomic rename on most systems.
-        std::fs::rename(&zip_temp_path, &self.output_path)?;
 
         log::info!(
             "DarwinCore Archive complete: {} records, {} multimedia, {} audiovisual, \

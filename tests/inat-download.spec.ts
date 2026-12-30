@@ -165,6 +165,7 @@ async function setupInatDownloadMocks(page: Page) {
 
           case 'read_chuck_archive_info':
             return {
+              format: 'dwca',
               inat_query: 'taxon_id=47126&user_id=mockuser',
               extensions: ['SimpleMultimedia', 'Identifications'],
               has_media: false,
@@ -689,6 +690,22 @@ test.describe('Extension checkbox functionality', () => {
     expect(capturedInvokeArgs.params.extensions).not.toContain(
       'Identifications',
     );
+  });
+
+  test('makes a DarwinCore Archive by default', async ({ page }) => {
+    await triggerDownload(page);
+
+    expect(capturedInvokeArgs.params.format).toBe('dwca');
+  });
+
+  test('makes a data package when chosen', async ({ page }) => {
+    await page.check('input[name="format"][value="dwcdp"]');
+    await triggerDownload(page);
+
+    expect(capturedInvokeArgs.params.format).toBe('dwcdp');
+    await expect(
+      page.locator('text=Generating Darwin Core Data Package'),
+    ).toBeVisible();
   });
 
   test('includes all checked extensions', async ({ page }) => {

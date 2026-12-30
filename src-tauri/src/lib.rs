@@ -25,6 +25,11 @@ struct OpenedFile(Mutex<Option<String>>);
 /// means we only pay that cost once instead of on every photo request.
 pub(crate) struct ZipState(pub Mutex<Option<zip::ZipArchive<std::fs::File>>>);
 
+/// The native menu item for exporting an archive, named after the format of the
+/// one that's open
+#[cfg(desktop)]
+pub(crate) struct ExportArchiveItem(pub tauri::menu::MenuItem<tauri::Wry>);
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -77,7 +82,7 @@ pub fn run() {
             commands::inat_auth::inat_get_jwt,
             commands::export::export_csv,
             commands::export::export_kml,
-            commands::export::export_dwca,
+            commands::export::export_archive,
             commands::export::export_groups_csv,
             basemap::commands::list_basemaps,
             basemap::commands::download_basemap,
@@ -106,12 +111,13 @@ pub fn run() {
 
             let export_csv_item = MenuItemBuilder::with_id("export-csv", "CSV...").build(app)?;
             let export_kml_item = MenuItemBuilder::with_id("export-kml", "KML...").build(app)?;
-            let export_dwca_item =
-                MenuItemBuilder::with_id("export-dwca", "DarwinCore Archive...").build(app)?;
+            let export_archive_item =
+                MenuItemBuilder::with_id("export-archive", "DarwinCore Archive...").build(app)?;
+            app.manage(ExportArchiveItem(export_archive_item.clone()));
             let export_submenu = SubmenuBuilder::new(app, "Export occurrences")
                 .item(&export_csv_item)
                 .item(&export_kml_item)
-                .item(&export_dwca_item)
+                .item(&export_archive_item)
                 .build()?;
 
             let download_item = MenuItemBuilder::with_id(
@@ -150,8 +156,8 @@ pub fn run() {
             };
 
             // Replace the default "About chuck-app" with "About Chuck"
-            if let Some(first_item) = menu.items()?.first() {
-                if let Some(app_submenu) = first_item.as_submenu() {
+            if let Some(first_item) = menu.items()?.first()
+                && let Some(app_submenu) = first_item.as_submenu() {
                     for sub_item in app_submenu.items()? {
                         if let Some(predefined) = sub_item.as_predefined_menuitem()
                             && let Ok(text) = predefined.text()
@@ -182,7 +188,6 @@ pub fn run() {
                         }
                     }
                 }
-            }
 
             // Get or create File submenu and add Open item
             let mut file_submenu_exists = false;
@@ -210,16 +215,14 @@ pub fn run() {
             // Create Tools submenu if it doesn't exist, or add to existing
             let mut tools_submenu_exists = false;
             for item in menu.items()? {
-                if let Some(submenu) = item.as_submenu() {
-                    if let Ok(text) = submenu.text() {
-                        if text == "Tools" {
+                if let Some(submenu) = item.as_submenu()
+                    && let Ok(text) = submenu.text()
+                        && text == "Tools" {
                             submenu.append(&download_item)?;
                             submenu.append(&basemap_item)?;
                             tools_submenu_exists = true;
                             break;
                         }
-                    }
-                }
             }
 
             // If Tools submenu doesn't exist, create it
@@ -234,16 +237,14 @@ pub fn run() {
             // Get or create View submenu
             let mut view_submenu_exists = false;
             for item in menu.items()? {
-                if let Some(submenu) = item.as_submenu() {
-                    if let Ok(text) = submenu.text() {
-                        if text == "View" {
+                if let Some(submenu) = item.as_submenu()
+                    && let Ok(text) = submenu.text()
+                        && text == "View" {
                             submenu.append(&metadata_item)?;
                             submenu.append(&logs_item)?;
                             view_submenu_exists = true;
                             break;
                         }
-                    }
-                }
             }
 
             // If View submenu doesn't exist, create it
@@ -307,8 +308,8 @@ pub fn run() {
                     app.emit("menu-export-csv", ()).unwrap();
                 } else if event.id() == "export-kml" {
                     app.emit("menu-export-kml", ()).unwrap();
-                } else if event.id() == "export-dwca" {
-                    app.emit("menu-export-dwca", ()).unwrap();
+                } else if event.id() == "export-archive" {
+                    app.emit("menu-export-archive", ()).unwrap();
                 } else if event.id() == "show-logs" {
                     app.emit("menu-show-logs", ()).unwrap();
                 } else if event.id() == "show-metadata" {
@@ -335,13 +336,11 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
-            if let RunEvent::Opened { urls } = _event {
-                if let Some(url) = urls.first() {
-                    if let Ok(path) = url.to_file_path() {
+            if let RunEvent::Opened { urls } = _event
+                && let Some(url) = urls.first()
+                    && let Ok(path) = url.to_file_path() {
                         let path_str = path.to_string_lossy().to_string();
                         let _ = _app.emit("file-open", path_str);
                     }
-                }
-            }
         });
 }

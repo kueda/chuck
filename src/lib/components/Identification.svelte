@@ -5,6 +5,15 @@ import Markup from '$lib/components/Markup.svelte';
 import Taxon from '$lib/components/Taxon.svelte';
 
 const { identification: ident } = $props();
+
+const accepted = $derived(
+  ident.isAcceptedIdentification?.toLowerCase() === 'true',
+);
+
+// DwC-DP has no identificationCurrent, so Chuck writes this status instead
+const withdrawnStatus = $derived(
+  ident.identificationVerificationStatus?.toLowerCase() === 'withdrawn',
+);
 </script>
 
 {#snippet uriLabel(uri: string)}
@@ -22,7 +31,7 @@ const { identification: ident } = $props();
   agentName={ident.identifiedBy}
   agentId={ident.identifiedByID}
   date={ident.dateIdentified}
-  dimmed={ident.identificationCurrent === false}
+  dimmed={ident.identificationCurrent === false || withdrawnStatus}
 >
   {#snippet children()}
     <Taxon item={ident} />
@@ -32,11 +41,15 @@ const { identification: ident } = $props();
     {/if}
   {/snippet}
   {#snippet footer()}
-    {#if ident.identificationVerificationStatus
+    {#if accepted
+      || ident.identificationVerificationStatus
       || (Object.keys(ident).includes('identificationCurrent')
         && !ident.identificationCurrent)
     }
       <footer class="p-2 flex justify-between text-xs">
+        {#if accepted}
+          <div class="badge preset-filled-success-500">Accepted</div>
+        {/if}
         {#if ident.identificationVerificationStatus === "https://www.inaturalist.org/terminology/supporting"}
           <div class="badge preset-filled-success-50-950">
             {@render uriLabel(ident.identificationVerificationStatus)}
@@ -53,13 +66,14 @@ const { identification: ident } = $props();
           <div class="badge preset-filled-warning-200-800">
             {@render uriLabel(ident.identificationVerificationStatus)}
           </div>
-        {:else if ident.identificationVerificationStatus}
+        {:else if ident.identificationVerificationStatus && !withdrawnStatus}
           <div class="badge preset-filled-surface-200-800">
             {@render uriLabel(ident.identificationVerificationStatus)}
           </div>
         {/if}
-        {#if Object.keys(ident).includes('identificationCurrent')
-          && !ident.identificationCurrent
+        {#if withdrawnStatus
+          || (Object.keys(ident).includes('identificationCurrent')
+            && !ident.identificationCurrent)
         }
           <div class="badge preset-filled-surface-200-800">Withdrawn</div>
         {/if}

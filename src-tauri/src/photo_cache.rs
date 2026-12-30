@@ -29,8 +29,8 @@ impl PhotoCache {
 
     /// Updates the file modification time to mark it as recently accessed (for LRU)
     pub fn touch_file(&self, cached_path: &Path) -> Result<()> {
-        let now = filetime::FileTime::now();
-        filetime::set_file_mtime(cached_path, now).map_err(|e| {
+        let now = std::fs::FileTimes::new().set_modified(std::time::SystemTime::now());
+        std::fs::set_times(cached_path, now).map_err(|e| {
             log::warn!("Failed to update mtime for {}: {}", cached_path.display(), e);
             crate::error::ChuckError::FileRead {
                 path: cached_path.to_path_buf(),
@@ -61,11 +61,10 @@ impl PhotoCache {
             })?
             .flatten()
         {
-            if let Ok(metadata) = entry.metadata() {
-                if metadata.is_file() {
+            if let Ok(metadata) = entry.metadata()
+                && metadata.is_file() {
                     total_size += metadata.len();
                 }
-            }
         }
 
         Ok(total_size)
@@ -94,12 +93,11 @@ impl PhotoCache {
             .flatten()
         {
             let path = entry.path();
-            if let Ok(metadata) = entry.metadata() {
-                if metadata.is_file() {
+            if let Ok(metadata) = entry.metadata()
+                && metadata.is_file() {
                     let mtime = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
                     files.push((path, mtime, metadata.len()));
                 }
-            }
         }
 
         // Sort by modification time (oldest first)
@@ -123,5 +121,25 @@ impl PhotoCache {
 
         log::info!("Evicted {evicted} photos from cache");
         Ok(evicted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_touch_file_marks_photo_as_recently_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        std::fs::write(&path, b"photo").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::set_times(&path, std::fs::FileTimes::new().set_modified(old)).unwrap();
+
+        PhotoCache::new(dir.path()).touch_file(&path).unwrap();
+
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(modified.elapsed().unwrap_or_default().as_secs() < 60);
+        assert_eq!(std::fs::read(&path).unwrap(), b"photo");
     }
 }

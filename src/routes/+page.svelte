@@ -24,8 +24,8 @@ import LogDrawer from '$lib/components/LogDrawer.svelte';
 import ViewSwitcher from '$lib/components/ViewSwitcher.svelte';
 import {
   currentArchive,
+  exportArchive,
   exportCsv,
-  exportDwca,
   exportKml,
   getCurrentWebview,
   getOpenedFile,
@@ -35,7 +35,11 @@ import {
   showOpenDialog,
   showSaveDialog,
 } from '$lib/tauri-api';
-import type { ArchiveInfo, Occurrence } from '$lib/types/archive';
+import {
+  ARCHIVE_FORMAT_NAMES,
+  type ArchiveInfo,
+  type Occurrence,
+} from '$lib/types/archive';
 import type { SearchParams } from '$lib/utils/filterCategories';
 import {
   getColumnPreferences,
@@ -385,7 +389,9 @@ async function openArchiveFromPath(path: string) {
 
 async function openArchive() {
   const path = await showOpenDialog({
-    filters: [{ name: 'DarwinCore Archive', extensions: ['zip'] }],
+    filters: [
+      { name: 'DarwinCore Archive or Data Package', extensions: ['zip'] },
+    ],
   });
   if (!path) return;
   await openArchiveFromPath(path as string);
@@ -409,13 +415,16 @@ async function handleExportKml() {
   await exportKml(searchParams, path as string);
 }
 
-async function handleExportDwca() {
+async function handleExportArchive() {
+  if (!archive) return;
   const path = await showSaveDialog({
     defaultPath: 'occurrences.zip',
-    filters: [{ name: 'DarwinCore Archive', extensions: ['zip'] }],
+    filters: [
+      { name: ARCHIVE_FORMAT_NAMES[archive.format], extensions: ['zip'] },
+    ],
   });
   if (!path) return;
-  await exportDwca(searchParams, path as string);
+  await exportArchive(searchParams, path as string);
 }
 
 onMount(() => {
@@ -448,9 +457,9 @@ onMount(() => {
     unlistenExportKml = fn;
   });
 
-  let unlistenExportDwca: (() => void) | undefined;
-  listen('menu-export-dwca', handleExportDwca).then((fn) => {
-    unlistenExportDwca = fn;
+  let unlistenExportArchive: (() => void) | undefined;
+  listen('menu-export-archive', handleExportArchive).then((fn) => {
+    unlistenExportArchive = fn;
   });
 
   let unlistenShowLogs: (() => void) | undefined;
@@ -548,7 +557,7 @@ onMount(() => {
     unlistenMenu?.();
     unlistenExportCsv?.();
     unlistenExportKml?.();
-    unlistenExportDwca?.();
+    unlistenExportArchive?.();
     unlistenShowLogs?.();
     unlistenFileOpen?.();
     unlistenProgress?.();
@@ -682,8 +691,8 @@ onMount(() => {
                   case 'kml':
                     handleExportKml();
                     break;
-                  case 'dwca':
-                    handleExportDwca();
+                  case 'archive':
+                    handleExportArchive();
                     break;
                   default:
                     handleExportCsv();
@@ -709,10 +718,10 @@ onMount(() => {
                           KML
                         </Menu.ItemText>
                       </Menu.Item>
-                      <Menu.Item value="dwca" title="DarwinCore Archive">
+                      <Menu.Item value="archive" title={ARCHIVE_FORMAT_NAMES[archive.format]}>
                         <Menu.ItemText class="flex flex-row gap-1 items-center">
                           <Package size={16} />
-                          DwC-A
+                          {archive.format === 'dwca' ? 'DwC-A' : 'DwC-DP'}
                         </Menu.ItemText>
                       </Menu.Item>
                     </Menu.Content>
@@ -747,7 +756,7 @@ onMount(() => {
   </div>
 {:else}
   <div class="w-full h-screen flex flex-col justify-center items-center p-4 text-center">
-    <p class="w-3/4 mb-5">Chuck is an application for viewing archives of biodiversity occurrences called DarwinCore Archives. Open an existing archive to get started.</p>
+    <p class="w-3/4 mb-5">Chuck is an application for viewing archives of biodiversity occurrences called DarwinCore Archives, and their successor, Darwin Core Data Packages. Open an existing archive to get started.</p>
     <div>
       <button
         type="button"

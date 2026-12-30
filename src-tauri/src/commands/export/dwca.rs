@@ -1,12 +1,16 @@
 use std::collections::HashSet;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 use roxmltree;
 
-use crate::dwca::{parse_delimiter, parse_meta_xml, Archive};
+use super::table::{copy_rows, Dialect};
+use super::zip_file::{copy_embedded_files, create_zip, save_zip};
+use crate::dwca::{
+    extract_single_file, parse_delimiter, parse_meta_xml, parse_quote, Archive,
+};
 use crate::error::{ChuckError, Result};
 use crate::search_params::SearchParams;
 
@@ -131,7 +135,7 @@ fn coord_value(coord: &CoordDir, params: &SearchParams) -> String {
 // ─── Core helpers ────────────────────────────────────────────────────────────
 
 /// Returns a human-readable description of the applied filters.
-fn build_filter_description(params: &SearchParams, count: usize) -> String {
+pub(super) fn build_filter_description(params: &SearchParams, count: usize) -> String {
     let mut parts = Vec::new();
 
     if let (Some(nelat), Some(nelng), Some(swlat), Some(swlng)) =
@@ -161,168 +165,70 @@ fn build_filter_description(params: &SearchParams, count: usize) -> String {
 
 /// Filters a source CSV/TSV to only rows whose `id_column` value is in `ids`.
 /// The header row is always included. Returns the filtered bytes.
-///
-/// Streams the file line-by-line via BufReader to avoid loading large archives
-/// (potentially hundreds of MB) into memory all at once.
 fn filter_csv(
     source: &Path,
-    delimiter: char,
+    dialect: impl Into<Dialect>,
     id_column: &str,
     ids: &HashSet<String>,
 ) -> Result<Vec<u8>> {
-    let file = std::fs::File::open(source).map_err(|e| ChuckError::FileRead {
-        path: source.to_path_buf(),
-        source: e,
-    })?;
-    let mut reader = BufReader::new(file);
-
-    let mut header_raw = String::new();
-    reader.read_line(&mut header_raw).map_err(|e| ChuckError::FileRead {
-        path: source.to_path_buf(),
-        source: e,
-    })?;
-    // Strip UTF-8 BOM (\u{FEFF}) and trailing newline — common in GBIF archives
-    let header_line = header_raw
-        .strip_prefix('\u{FEFF}')
-        .unwrap_or(&header_raw)
-        .trim_end_matches(['\n', '\r']);
-
-    if header_line.is_empty() {
-        return Err(ChuckError::CsvColumnNotFound(id_column.to_string()));
-    }
-
-    let headers = parse_csv_row(header_line, delimiter);
-    let col_idx = headers
+    let dialect = dialect.into();
+    let col_idx = dialect
+        .reader(open_file(source)?)
+        .byte_headers()
+        .map_err(|e| read_error(source, e))?
         .iter()
-        .position(|h| h == id_column)
+        .position(|h| h == id_column.as_bytes())
         .ok_or_else(|| ChuckError::CsvColumnNotFound(id_column.to_string()))?;
+    filter_csv_by_index(source, dialect, col_idx, ids)
+}
 
+/// Filters a file to only rows whose column at `coreid_index` is in `ids`.
+fn filter_csv_by_index(
+    source: &Path,
+    dialect: Dialect,
+    coreid_index: usize,
+    ids: &HashSet<String>,
+) -> Result<Vec<u8>> {
     let mut output = Vec::new();
-    output.extend_from_slice(header_line.as_bytes());
-    output.push(b'\n');
-
-    for line_result in reader.lines() {
-        let line = line_result.map_err(|e| ChuckError::FileRead {
-            path: source.to_path_buf(),
-            source: e,
-        })?;
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(val) = extract_nth_field(&line, delimiter, col_idx) {
-            if ids.contains(val.as_str()) {
-                output.extend_from_slice(line.as_bytes());
-                output.push(b'\n');
-            }
-        }
-    }
-
+    copy_rows(
+        &mut dialect.reader(open_file(source)?),
+        &mut dialect.writer(&mut output),
+        |row| {
+            row.get(coreid_index)
+                .and_then(|id| std::str::from_utf8(id).ok())
+                .is_some_and(|id| ids.contains(id))
+        },
+    )
+    .map_err(|e| read_error(source, e))?;
     Ok(output)
 }
 
-/// Simple delimited-row parser handling double-quoted fields and escaped quotes.
-fn parse_csv_row(line: &str, delimiter: char) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut current = String::new();
-    let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
-
-    while let Some(c) = chars.next() {
-        match c {
-            '"' if !in_quotes => in_quotes = true,
-            '"' if in_quotes => {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    current.push('"');
-                } else {
-                    in_quotes = false;
-                }
-            }
-            c if c == delimiter && !in_quotes => {
-                fields.push(current.clone());
-                current.clear();
-            }
-            _ => current.push(c),
-        }
-    }
-    fields.push(current);
-    fields
+fn open_file(path: &Path) -> Result<std::fs::File> {
+    std::fs::File::open(path)
+        .map_err(|source| ChuckError::FileRead { path: path.to_path_buf(), source })
 }
 
-/// Extracts the value at `index` from a delimited row without allocating a
-/// full Vec. Stops parsing as soon as the target field is found, avoiding
-/// unnecessary work on rows with many columns (GBIF archives often have 200+).
-/// Returns `None` if the row has fewer fields than `index`.
-fn extract_nth_field(line: &str, delimiter: char, index: usize) -> Option<String> {
-    let mut current = String::new();
-    let mut in_quotes = false;
-    let mut current_index = 0;
-    let mut chars = line.chars().peekable();
-
-    while let Some(c) = chars.next() {
-        match c {
-            '"' if !in_quotes => in_quotes = true,
-            '"' if in_quotes => {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    current.push('"');
-                } else {
-                    in_quotes = false;
-                }
-            }
-            c if c == delimiter && !in_quotes => {
-                if current_index == index {
-                    return Some(current);
-                }
-                current_index += 1;
-                current.clear();
-            }
-            _ => current.push(c),
-        }
-    }
-
-    if current_index == index {
-        Some(current)
-    } else {
-        None
-    }
+fn read_error(path: &Path, error: csv::Error) -> ChuckError {
+    ChuckError::FileRead { path: path.to_path_buf(), source: error.into() }
 }
 
 /// Collects relative photo paths from a (filtered) multimedia CSV/TSV.
 /// Values starting with `http://` or `https://` are skipped.
-fn collect_photo_paths(csv_bytes: &[u8], delimiter: char) -> Vec<String> {
-    let content = match std::str::from_utf8(csv_bytes) {
-        Ok(s) => s,
-        Err(_) => return Vec::new(),
-    };
-
-    let mut lines = content.lines();
-    let header_line = match lines.next() {
-        Some(l) => l,
-        None => return Vec::new(),
-    };
-    let headers = parse_csv_row(header_line, delimiter);
-    let identifier_idx = headers.iter().position(|h| h == "identifier");
-    let access_uri_idx = headers.iter().position(|h| h == "accessURI");
-
-    if identifier_idx.is_none() && access_uri_idx.is_none() {
+fn collect_photo_paths(csv_bytes: &[u8], dialect: impl Into<Dialect>) -> Vec<String> {
+    let mut reader = dialect.into().reader(csv_bytes);
+    let Ok(headers) = reader.headers() else {
         return Vec::new();
-    }
+    };
+    let columns: Vec<usize> = ["identifier", "accessURI"]
+        .iter()
+        .filter_map(|name| headers.iter().position(|h| h == *name))
+        .collect();
 
     let mut paths = Vec::new();
-    for line in lines {
-        if line.is_empty() {
-            continue;
-        }
-        let fields = parse_csv_row(line, delimiter);
-        for col_idx in [identifier_idx, access_uri_idx].iter().flatten() {
-            if let Some(val) = fields.get(*col_idx) {
-                if !val.is_empty()
-                    && !val.starts_with("http://")
-                    && !val.starts_with("https://")
-                {
-                    paths.push(val.clone());
-                }
+    for row in reader.records().filter_map(|row| row.ok()) {
+        for val in columns.iter().filter_map(|&idx| row.get(idx)) {
+            if !val.is_empty() && !val.starts_with("http://") && !val.starts_with("https://") {
+                paths.push(val.to_string());
             }
         }
     }
@@ -332,7 +238,7 @@ fn collect_photo_paths(csv_bytes: &[u8], delimiter: char) -> Vec<String> {
 /// Modifies an EML XML document to reflect applied filters.
 /// Appends a `<para>` to `<abstract>`, updates `<boundingCoordinates>` if bbox
 /// present, and adds `<taxonomicClassification>` if taxonomic filters present.
-fn modify_eml(eml: &str, params: &SearchParams, count: usize) -> String {
+pub(super) fn modify_eml(eml: &str, params: &SearchParams, count: usize) -> String {
     let filter_desc = build_filter_description(params, count);
 
     if eml.trim().is_empty() {
@@ -523,7 +429,7 @@ struct ExtForExport {
     /// Raw column index from `<coreid index="N"/>` — used as a fallback when the
     /// column name cannot be found in the CSV header.
     coreid_index: usize,
-    delimiter: char,
+    dialect: Dialect,
     row_type: String,
 }
 
@@ -576,70 +482,55 @@ fn parse_all_extensions_for_export(storage_dir: &Path) -> Result<Vec<ExtForExpor
                 })
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| "coreid".to_string());
-            let delimiter =
-                parse_delimiter(ext_node.attribute("fieldsTerminatedBy"));
+            let dialect = Dialect {
+                quote: parse_quote(ext_node.attribute("fieldsEnclosedBy")),
+                ..parse_delimiter(ext_node.attribute("fieldsTerminatedBy")).into()
+            };
             Some(ExtForExport {
                 location,
                 coreid_col_name,
                 coreid_index,
-                delimiter,
+                dialect,
                 row_type,
             })
         })
         .collect())
 }
 
-/// Filters a file to only rows whose column at `coreid_index` is in `ids`.
-///
-/// Streams the file line-by-line via BufReader to avoid loading large archives
-/// (potentially hundreds of MB) into memory all at once.
-fn filter_csv_by_index(
-    source: &Path,
-    delimiter: char,
-    coreid_index: usize,
-    ids: &HashSet<String>,
-) -> Result<Vec<u8>> {
-    let file = std::fs::File::open(source).map_err(|e| ChuckError::FileRead {
-        path: source.to_path_buf(),
-        source: e,
-    })?;
-    let mut reader = BufReader::new(file);
-
-    let mut header_raw = String::new();
-    reader.read_line(&mut header_raw).map_err(|e| ChuckError::FileRead {
-        path: source.to_path_buf(),
-        source: e,
-    })?;
-    let header_line = header_raw
-        .strip_prefix('\u{FEFF}')
-        .unwrap_or(&header_raw)
-        .trim_end_matches(['\n', '\r']);
-
-    if header_line.is_empty() {
-        return Ok(Vec::new());
+/// Gets one of the archive's data files. They're usually deleted once they've
+/// been imported, in which case this extracts another copy from the archive.
+/// Returns None if the archive doesn't have that file.
+fn data_file(storage_dir: &Path, path: &Path, name_in_zip: &str) -> Result<Option<DataFile>> {
+    if path.exists() {
+        return Ok(Some(DataFile::Existing(path.to_path_buf())));
     }
+    let archive_path = storage_dir.join("archive.zip");
+    if !archive_path.exists() {
+        return Ok(None);
+    }
+    let temp = tempfile::NamedTempFile::new_in(storage_dir).map_err(|source| {
+        ChuckError::FileOpen { path: storage_dir.to_path_buf(), source }
+    })?;
+    match extract_single_file(&archive_path, name_in_zip, temp.path()) {
+        Ok(_) => Ok(Some(DataFile::Extracted(temp))),
+        Err(ChuckError::ArchiveExtraction(zip::result::ZipError::FileNotFound)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
 
-    let mut output = Vec::new();
-    output.extend_from_slice(header_line.as_bytes());
-    output.push(b'\n');
+enum DataFile {
+    Existing(PathBuf),
+    /// Deleted when dropped
+    Extracted(tempfile::NamedTempFile),
+}
 
-    for line_result in reader.lines() {
-        let line = line_result.map_err(|e| ChuckError::FileRead {
-            path: source.to_path_buf(),
-            source: e,
-        })?;
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(val) = extract_nth_field(&line, delimiter, coreid_index) {
-            if ids.contains(val.as_str()) {
-                output.extend_from_slice(line.as_bytes());
-                output.push(b'\n');
-            }
+impl DataFile {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Existing(path) => path,
+            Self::Extracted(temp) => temp.path(),
         }
     }
-
-    Ok(output)
 }
 
 pub(super) fn export_dwca_inner(
@@ -655,7 +546,7 @@ pub(super) fn export_dwca_inner(
     // Parse meta.xml for source file paths and delimiter
     let meta = parse_meta_xml(&archive.storage_dir)?;
     let core_files = meta.core_files;
-    let core_delimiter = meta.core_delimiter;
+    let core_dialect = Dialect { quote: meta.core_quote, ..meta.core_delimiter.into() };
 
     // Parse ALL extension entries (including types not loaded into DuckDB)
     let all_exts = parse_all_extensions_for_export(&archive.storage_dir)?;
@@ -679,15 +570,9 @@ pub(super) fn export_dwca_inner(
     // Filter core CSV(s) and extension CSVs; collect embedded photo paths
     let deflated_opts = zip::write::FileOptions::<()>::default()
         .compression_method(zip::CompressionMethod::Deflated);
-    let stored_opts = zip::write::FileOptions::<()>::default()
-        .compression_method(zip::CompressionMethod::Stored);
 
     let dest = PathBuf::from(&path);
-    let out_file = std::fs::File::create(&dest).map_err(|e| ChuckError::FileOpen {
-        path: dest.clone(),
-        source: e,
-    })?;
-    let mut zip = zip::ZipWriter::new(out_file);
+    let mut zip = create_zip(&dest)?;
 
     // eml.xml
     zip.start_file("eml.xml", deflated_opts)
@@ -720,8 +605,8 @@ pub(super) fn export_dwca_inner(
         // Replace backslashes (Windows) with forward slashes for ZIP compatibility
         let rel = rel.replace('\\', "/");
         let filtered =
-            if core_path.exists() {
-                filter_csv(core_path, core_delimiter, &archive.core_id_column, &matching_ids)?
+            if let Some(file) = data_file(&archive.storage_dir, core_path, &rel)? {
+                filter_csv(file.path(), core_dialect, &archive.core_id_column, &matching_ids)?
             } else {
                 Vec::new()
             };
@@ -748,16 +633,18 @@ pub(super) fn export_dwca_inner(
                     .to_string()
             });
         let rel = rel.replace('\\', "/");
-        let filtered = if ext.location.exists() {
+        let filtered = if let Some(file) =
+            data_file(&archive.storage_dir, &ext.location, &rel)?
+        {
             // Prefer filtering by column name (handles old-format archives with
             // a separate blank coreid column). Fall back to index only when the
             // column name isn't present in the header — any other error (I/O,
             // etc.) is propagated immediately so it isn't silently swallowed.
-            filter_csv(&ext.location, ext.delimiter, &ext.coreid_col_name, &matching_ids)
+            filter_csv(file.path(), ext.dialect, &ext.coreid_col_name, &matching_ids)
                 .or_else(|e| match e {
                     ChuckError::CsvColumnNotFound(_) => filter_csv_by_index(
-                        &ext.location,
-                        ext.delimiter,
+                        file.path(),
+                        ext.dialect,
                         ext.coreid_index,
                         &matching_ids,
                     ),
@@ -773,7 +660,7 @@ pub(super) fn export_dwca_inner(
             .map(|e| matches!(e, DwcaExtension::SimpleMultimedia | DwcaExtension::Audiovisual))
             .unwrap_or(false)
         {
-            let mut photos = collect_photo_paths(&filtered, ext.delimiter);
+            let mut photos = collect_photo_paths(&filtered, ext.dialect);
             photo_paths.append(&mut photos);
         }
 
@@ -785,35 +672,8 @@ pub(super) fn export_dwca_inner(
         })?;
     }
 
-    // Embedded photos from archive.zip
-    let archive_zip_path = archive.storage_dir.join("archive.zip");
-    if archive_zip_path.exists() && !photo_paths.is_empty() {
-        if let Ok(archive_file) = std::fs::File::open(&archive_zip_path) {
-            if let Ok(mut src_zip) = zip::ZipArchive::new(archive_file) {
-                for photo_path in &photo_paths {
-                    let normalized = photo_path.replace('\\', "/");
-                    let lower = normalized.to_lowercase();
-                    let opts = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-                        stored_opts
-                    } else {
-                        deflated_opts
-                    };
-                    match src_zip.by_name(&normalized) {
-                        Ok(mut photo_file) => {
-                            if zip.start_file(&normalized, opts).is_ok() {
-                                let _ = std::io::copy(&mut photo_file, &mut zip);
-                            }
-                        }
-                        Err(zip::result::ZipError::FileNotFound) => {}
-                        Err(_) => {}
-                    }
-                }
-            }
-        }
-    }
-
-    zip.finish().map_err(ChuckError::ArchiveExtraction)?;
-    Ok(())
+    copy_embedded_files(&archive.storage_dir, &photo_paths, &mut zip);
+    save_zip(zip, &dest)
 }
 
 
@@ -847,6 +707,20 @@ mod tests {
     }
 
     #[test]
+    fn test_filter_csv_keeps_line_breaks_in_quoted_fields() {
+        let csv = b"occurrenceID,remarks\n1,\"one\ntwo\"\n2,\"three\n1,four\"\n3,five\n";
+        let f = write_temp_csv(csv);
+        let ids: HashSet<String> = ["1".to_string(), "3".to_string()].into();
+
+        let result = filter_csv(f.path(), ',', "occurrenceID", &ids).unwrap();
+
+        assert_eq!(
+            String::from_utf8(result).unwrap(),
+            "occurrenceID,remarks\n1,\"one\ntwo\"\n3,five\n"
+        );
+    }
+
+    #[test]
     fn test_filter_csv_handles_utf8_bom() {
         // GBIF and many other archives export CSV files with a UTF-8 BOM.
         // The BOM (\xEF\xBB\xBF) appears as \u{FEFF} at the start of the
@@ -871,35 +745,6 @@ mod tests {
 
         let result = filter_csv(f.path(), ',', "nonexistentColumn", &ids);
         assert!(result.is_err(), "should error when column not found");
-    }
-
-    // ── extract_nth_field ─────────────────────────────────────────────────────
-
-    #[test]
-    fn test_extract_nth_field_basic() {
-        assert_eq!(extract_nth_field("a,b,c", ',', 0), Some("a".to_string()));
-        assert_eq!(extract_nth_field("a,b,c", ',', 1), Some("b".to_string()));
-        assert_eq!(extract_nth_field("a,b,c", ',', 2), Some("c".to_string()));
-        assert_eq!(extract_nth_field("a,b,c", ',', 3), None);
-    }
-
-    #[test]
-    fn test_extract_nth_field_quoted() {
-        assert_eq!(
-            extract_nth_field(r#""hello,world",b,c"#, ',', 0),
-            Some("hello,world".to_string())
-        );
-        assert_eq!(
-            extract_nth_field(r#""hello,world",b,c"#, ',', 1),
-            Some("b".to_string())
-        );
-    }
-
-    #[test]
-    fn test_extract_nth_field_stops_early() {
-        // Should return the correct field without parsing the rest
-        let row = "id1\tfield2\tfield3\tfield4\tfield5";
-        assert_eq!(extract_nth_field(row, '\t', 0), Some("id1".to_string()));
     }
 
     // ── collect_photo_paths ───────────────────────────────────────────────────
@@ -1529,5 +1374,83 @@ mod tests {
             lines.len()
         );
         assert!(content.contains("id1"), "should contain identification id1");
+    }
+
+    fn write_archive(path: &Path) {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, content) in [
+            (
+                "meta.xml",
+                r#"<archive xmlns="http://rs.tdwg.org/dwc/text/">
+  <core rowType="http://rs.tdwg.org/dwc/terms/Occurrence" fieldsTerminatedBy=",">
+    <files><location>data/occurrence.csv</location></files>
+    <id index="0"/>
+    <field index="0" term="http://rs.tdwg.org/dwc/terms/occurrenceID"/>
+    <field index="1" term="http://rs.tdwg.org/dwc/terms/scientificName"/>
+  </core>
+  <extension rowType="http://rs.gbif.org/terms/1.0/Multimedia" fieldsTerminatedBy=",">
+    <files><location>multimedia.csv</location></files>
+    <coreid index="0"/>
+    <field index="0" term="http://rs.tdwg.org/dwc/terms/occurrenceID"/>
+    <field index="1" term="http://purl.org/dc/terms/identifier"/>
+  </extension>
+</archive>"#,
+            ),
+            ("data/occurrence.csv", "occurrenceID,scientificName\n1,Aus bus\n2,Cus dus\n"),
+            ("multimedia.csv", "occurrenceID,identifier\n1,media/1.jpg\n2,media/2.jpg\n"),
+            ("media/1.jpg", "one"),
+            ("media/2.jpg", "two"),
+        ] {
+            zip.start_file(name, zip::write::FileOptions::<()>::default()).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    /// Opening an archive deletes its extracted data files, so exports have to
+    /// get them from the zip
+    #[test]
+    fn test_export_after_opening_includes_matching_rows() {
+        let temp = tempfile::tempdir().unwrap();
+        let archives_dir = temp.path().join("archives");
+        let source_path = temp.path().join("source.zip");
+        write_archive(&source_path);
+        Archive::open(&source_path, &archives_dir, |_| {}).unwrap();
+
+        let out = temp.path().join("out.zip");
+        let params = SearchParams {
+            filters: [("scientificName".to_string(), "Aus bus".to_string())].into(),
+            ..Default::default()
+        };
+        export_dwca_inner(archives_dir, params, out.to_string_lossy().into_owned()).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        let mut read = |name: &str| {
+            std::io::read_to_string(zip.by_name(name).unwrap()).unwrap()
+        };
+        assert_eq!(read("data/occurrence.csv"), "occurrenceID,scientificName\n1,Aus bus\n");
+        assert_eq!(read("multimedia.csv"), "occurrenceID,identifier\n1,media/1.jpg\n");
+        assert_eq!(read("media/1.jpg"), "one");
+        assert!(zip.by_name("media/2.jpg").is_err());
+    }
+
+    /// The archive Chuck reads from can be a hard link to the original
+    #[test]
+    fn test_export_over_original_archive() {
+        let temp = tempfile::tempdir().unwrap();
+        let archives_dir = temp.path().join("archives");
+        let path = temp.path().join("source.zip");
+        write_archive(&path);
+        Archive::open(&path, &archives_dir, |_| {}).unwrap();
+
+        let params = SearchParams {
+            filters: [("scientificName".to_string(), "Aus bus".to_string())].into(),
+            ..Default::default()
+        };
+        export_dwca_inner(archives_dir, params, path.to_string_lossy().into_owned()).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let csv = std::io::read_to_string(zip.by_name("data/occurrence.csv").unwrap()).unwrap();
+        assert_eq!(csv, "occurrenceID,scientificName\n1,Aus bus\n");
     }
 }

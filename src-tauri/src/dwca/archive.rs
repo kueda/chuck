@@ -1,13 +1,16 @@
 use rayon::prelude::*;
 use roxmltree::Node;
 use std::collections::HashSet;
-use std::io::{BufReader, BufWriter};
+use std::io::{BufReader, BufWriter, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use chuck_core::ArchiveFormat;
+
 use crate::search_params::SearchParams;
 use crate::db::Database;
+use crate::dwca::{DataPackage, DESCRIPTOR_FILENAME};
 use crate::error::{ChuckError, Result};
 
 /// Parsed contents of a DarwinCore Archive meta.xml file
@@ -15,6 +18,7 @@ pub(crate) struct MetaXmlInfo {
     pub core_files: Vec<PathBuf>,
     pub core_id_column: String,
     pub core_delimiter: char,
+    pub core_quote: Option<u8>,
     pub extensions: Vec<ExtensionInfo>,
 }
 
@@ -50,6 +54,14 @@ pub(crate) fn parse_delimiter(attr: Option<&str>) -> char {
     }
 }
 
+/// Parses the `fieldsEnclosedBy` XML attribute value, which is empty when a
+/// file doesn't quote its fields
+pub(crate) fn parse_quote(attr: Option<&str>) -> Option<u8> {
+    match attr {
+        Some(s) => s.bytes().next(),
+        None => Some(b'"'),
+    }
+}
 
 #[derive(Debug)]
 struct ZipFileInfo {
@@ -60,7 +72,7 @@ struct ZipFileInfo {
     unix_mode: Option<u32>,
 }
 
-/// Represents a Darwin Core Archive
+/// Represents a Darwin Core Archive or Data Package
 pub struct Archive {
     /// Directory where archive contents are stored
     pub storage_dir: PathBuf,
@@ -69,12 +81,14 @@ pub struct Archive {
 
     pub core_id_column: String,
 
+    pub format: ArchiveFormat,
+
     /// Internal database for querying archive data
     db: Database,
 }
 
 impl Archive {
-    /// Opens and extracts a Darwin Core Archive with progress callback
+    /// Opens and extracts a Darwin Core Archive or Data Package with progress callback
     pub fn open<F>(
         archive_path: &Path,
         base_dir: &Path,
@@ -83,8 +97,8 @@ impl Archive {
     where
         F: FnMut(&str),
     {
-        // Validate that the zip contains meta.xml before any destructive operations
-        validate_is_dwca(archive_path)?;
+        // Validate the zip before any destructive operations
+        let format = detect_format(archive_path)?;
 
         // Create storage directory based on archive hash
         progress_callback("importing");
@@ -103,29 +117,45 @@ impl Archive {
         })?;
 
         progress_callback("extracting");
-        extract_archive(archive_path, &storage_dir)?;
+        extract_archive(archive_path, &storage_dir, format)?;
 
-        let meta = parse_meta_xml(&storage_dir)?;
-        log::debug!("extensions: {:?}", meta.extensions);
-
-        // Create database from core files and extensions
-        progress_callback("creating_database");
+        // Create database from the extracted files
         let db_name = archive_path
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("archive");
         let db_path = storage_dir.join(format!("{db_name}.db"));
-        let db = Database::create_from_core_files(
-            &meta.core_files,
-            &meta.extensions,
-            &db_path,
-            &meta.core_id_column,
-        )?;
+        let db = match format {
+            ArchiveFormat::DwcA => {
+                let meta = parse_meta_xml(&storage_dir)?;
+                log::debug!("extensions: {:?}", meta.extensions);
+                progress_callback("creating_database");
+                let db = Database::create_from_core_files(
+                    &meta.core_files,
+                    &meta.extensions,
+                    &db_path,
+                    &meta.core_id_column,
+                )?;
+                // Remove CSV/TXT data files now that they've been imported into the database
+                remove_data_files(&meta.core_files, &meta.extensions);
+                db
+            }
+            ArchiveFormat::DwcDp => {
+                let package = DataPackage::read(&storage_dir)?;
+                progress_callback("creating_database");
+                let db = Database::create_from_data_package(&package, &storage_dir, &db_path)?;
+                let data_files: Vec<PathBuf> = package
+                    .data_files()
+                    .iter()
+                    .map(|path| storage_dir.join(path))
+                    .filter(|path| path.exists())
+                    .collect();
+                remove_data_files(&data_files, &[]);
+                db
+            }
+        };
 
-        // Remove CSV/TXT data files now that they've been imported into the database
-        remove_data_files(&meta.core_files, &meta.extensions);
-
-        let core_id_column = meta.core_id_column;
+        let core_id_column = db.core_id_column().to_string();
 
         Ok(Self {
             // archive_path: archive_path.to_path_buf(),
@@ -136,6 +166,7 @@ impl Archive {
                 .unwrap_or("unknown")
                 .to_string(),
             core_id_column,
+            format,
             db,
         })
     }
@@ -181,16 +212,23 @@ impl Archive {
             .find(|p| p.extension().and_then(|s| s.to_str()) == Some("db"))
             .ok_or_else(|| ChuckError::NoArchiveFound(storage_dir.clone()))?;
 
-        // Parse meta.xml to get extension information
-        let meta = parse_meta_xml(&storage_dir)?;
-
-        let db = Database::open(&db_path, meta.core_id_column.clone(), &meta.extensions)?;
-        let core_id_column = meta.core_id_column;
+        let is_data_package = !storage_dir.join("meta.xml").exists()
+            && storage_dir.join(DESCRIPTOR_FILENAME).exists();
+        let (format, db) = if is_data_package {
+            (ArchiveFormat::DwcDp, Database::open_data_package(&db_path)?)
+        } else {
+            // Parse meta.xml to get extension information
+            let meta = parse_meta_xml(&storage_dir)?;
+            let db = Database::open(&db_path, meta.core_id_column, &meta.extensions)?;
+            (ArchiveFormat::DwcA, db)
+        };
+        let core_id_column = db.core_id_column().to_string();
 
         Ok(Self {
             storage_dir,
             name,
             core_id_column,
+            format,
             db,
         })
     }
@@ -206,6 +244,7 @@ impl Archive {
 
         Ok(crate::commands::archive::ArchiveInfo {
             name: self.name.clone(),
+            format: self.format,
             core_count: self.core_count()?,
             core_id_column: self.core_id_column.clone(),
             available_columns,
@@ -303,6 +342,18 @@ impl Archive {
     ) -> Result<Vec<(String, f64, f64, Option<String>)>> {
         let conn = self.db.connection();
 
+        // Not every archive has coordinates or names
+        let columns = self.db.get_available_columns()?;
+        let has_column = |name: &str| columns.iter().any(|c| c == name);
+        if !has_column("decimalLatitude") || !has_column("decimalLongitude") {
+            return Ok(Vec::new());
+        }
+        let scientific_name = if has_column("scientificName") {
+            "scientificName"
+        } else {
+            "NULL::VARCHAR"
+        };
+
         let (
             _,
             where_clause,
@@ -332,7 +383,7 @@ impl Archive {
                     ANY_VALUE({}) as core_id,
                     ANY_VALUE(decimalLatitude) as decimalLatitude,
                     ANY_VALUE(decimalLongitude) as decimalLongitude,
-                    ANY_VALUE(scientificName) as scientificName
+                    ANY_VALUE({scientific_name}) as scientificName
                  FROM occurrences
                  {}
                      decimalLatitude BETWEEN ? AND ?
@@ -354,7 +405,7 @@ impl Archive {
         } else {
             // No sampling at high zoom - return all points
             format!(
-                "SELECT {}, decimalLatitude, decimalLongitude, scientificName
+                "SELECT {}, decimalLatitude, decimalLongitude, {scientific_name}
                  FROM occurrences
                  {}
                      decimalLatitude BETWEEN ? AND ?
@@ -434,23 +485,43 @@ impl Archive {
     }
 }
 
-/// Check that the zip contains meta.xml, the defining characteristic of a DwC-A.
-/// Called before any destructive operations so a non-DwC-A zip doesn't destroy
-/// the currently-open archive.
-fn validate_is_dwca(archive_path: &Path) -> Result<()> {
+/// Works out which format a zip is in from the descriptor it contains.
+/// Called before any destructive operations so a zip Chuck can't open doesn't
+/// destroy the currently-open archive.
+fn detect_format(archive_path: &Path) -> Result<ArchiveFormat> {
     let file = std::fs::File::open(archive_path).map_err(|e| ChuckError::FileOpen {
         path: archive_path.to_path_buf(),
         source: e,
     })?;
     let mut zip = zip::ZipArchive::new(file).map_err(ChuckError::ArchiveExtraction)?;
-    zip.by_name("meta.xml")
+    if zip.index_for_name("meta.xml").is_some() {
+        return Ok(ArchiveFormat::DwcA);
+    }
+
+    let mut descriptor = String::new();
+    zip.by_name(DESCRIPTOR_FILENAME)
         .map_err(|e| match e {
             zip::result::ZipError::FileNotFound => {
                 ChuckError::NotADarwinCoreArchive(archive_path.to_path_buf())
             }
             other => ChuckError::ArchiveExtraction(other),
+        })?
+        .read_to_string(&mut descriptor)
+        .map_err(|e| ChuckError::FileRead {
+            path: archive_path.join(DESCRIPTOR_FILENAME),
+            source: e,
         })?;
-    Ok(())
+    let package = DataPackage::parse(&descriptor)?;
+    let occurrences = package
+        .resource("occurrence")
+        .filter(|resource| !resource.paths.is_empty())
+        .ok_or_else(|| ChuckError::NoOccurrencesInDataPackage(archive_path.to_path_buf()))?;
+    for path in &occurrences.paths {
+        if zip.index_for_name(path).is_none() {
+            return Err(ChuckError::InvalidDataPackage(format!("{path} is missing")));
+        }
+    }
+    Ok(ArchiveFormat::DwcDp)
 }
 
 fn create_storage_dir(archive_path: &Path, base_dir: &Path) -> Result<PathBuf> {
@@ -518,8 +589,12 @@ fn remove_other_archives(base_dir: &Path, current_storage_dir: &Path) -> Result<
     Ok(())
 }
 
-fn extract_archive(archive_path: &Path, target_dir: &Path) -> Result<()> {
-    let files_to_extract = get_files_to_extract(archive_path, target_dir)?;
+fn extract_archive(
+    archive_path: &Path,
+    target_dir: &Path,
+    format: ArchiveFormat,
+) -> Result<()> {
+    let files_to_extract = get_files_to_extract(archive_path, target_dir, format)?;
     let archive_path = Arc::new(archive_path.to_path_buf());
     let errors: Arc<Mutex<Vec<ChuckError>>> = Arc::new(Mutex::new(Vec::new()));
 
@@ -588,9 +663,22 @@ fn extract_archive(archive_path: &Path, target_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Finds a file in a zip from the path an archive's data uses for it, which can
+/// have backslashes or start with ./ even if the name in the zip doesn't
+pub(crate) fn find_in_zip<R: std::io::Read + std::io::Seek>(
+    zip: &zip::ZipArchive<R>,
+    path: &str,
+) -> Result<usize> {
+    // ZIP files use forward slashes
+    let path = path.replace('\\', "/");
+    zip.index_for_name(&path)
+        .or_else(|| zip.index_for_name(path.trim_start_matches("./")))
+        .ok_or(ChuckError::ArchiveExtraction(zip::result::ZipError::FileNotFound))
+}
+
 /// Extracts a single file from the archive to a target path
 /// Returns the size of the extracted file in bytes
-fn extract_single_file(
+pub(crate) fn extract_single_file(
     archive_path: &Path,
     file_path_in_zip: &str,
     target_path: &Path,
@@ -602,23 +690,18 @@ fn extract_single_file(
 
     let mut archive = zip::ZipArchive::new(file).map_err(ChuckError::ArchiveExtraction)?;
 
-    // Normalize backslashes to forward slashes (ZIP files use forward slashes)
-    let normalized_path = file_path_in_zip.replace('\\', "/");
-
     // Find the file in the archive by name
-    let zip_file = archive
-        .by_name(&normalized_path)
-        .map_err(ChuckError::ArchiveExtraction)?;
+    let index = find_in_zip(&archive, file_path_in_zip)?;
+    let zip_file = archive.by_index(index).map_err(ChuckError::ArchiveExtraction)?;
 
     // Create parent directories if needed
-    if let Some(p) = target_path.parent() {
-        if !p.exists() {
+    if let Some(p) = target_path.parent()
+        && !p.exists() {
             std::fs::create_dir_all(p).map_err(|e| ChuckError::DirectoryCreate {
                 path: p.to_path_buf(),
                 source: e,
             })?;
         }
-    }
 
     // Extract the file with buffered I/O
     let outfile = std::fs::File::create(target_path).map_err(|e| ChuckError::FileOpen {
@@ -648,10 +731,17 @@ fn extract_single_file(
 }
 
 /// Metadata of files in the archive that we need to extract
-fn get_files_to_extract(archive_path: &Path, target_dir: &Path) -> Result<Vec<ZipFileInfo>> {
-    // Phase 1: Extract meta.xml first to determine which files we need
-    let meta_path = target_dir.join("meta.xml");
-    extract_single_file(archive_path, "meta.xml", meta_path.as_path())?;
+fn get_files_to_extract(
+    archive_path: &Path,
+    target_dir: &Path,
+    format: ArchiveFormat,
+) -> Result<Vec<ZipFileInfo>> {
+    // Phase 1: Extract the descriptor first to determine which files we need
+    let descriptor = match format {
+        ArchiveFormat::DwcA => "meta.xml",
+        ArchiveFormat::DwcDp => DESCRIPTOR_FILENAME,
+    };
+    extract_single_file(archive_path, descriptor, &target_dir.join(descriptor))?;
 
     // Also extract all other .xml files in the archive root (potential metadata files)
     let file = std::fs::File::open(archive_path).map_err(|e| ChuckError::FileOpen {
@@ -661,8 +751,8 @@ fn get_files_to_extract(archive_path: &Path, target_dir: &Path) -> Result<Vec<Zi
     let mut archive = zip::ZipArchive::new(file).map_err(ChuckError::ArchiveExtraction)?;
 
     for i in 0..archive.len() {
-        if let Ok(file) = archive.by_index(i) {
-            if let Some(enclosed_path) = file.enclosed_name() {
+        if let Ok(file) = archive.by_index(i)
+            && let Some(enclosed_path) = file.enclosed_name() {
                 let path_str = enclosed_path.to_string_lossy().to_string();
                 // Extract .xml files that are in the root directory (not meta.xml, already extracted)
                 if path_str.ends_with(".xml")
@@ -674,11 +764,13 @@ fn get_files_to_extract(archive_path: &Path, target_dir: &Path) -> Result<Vec<Zi
                     let _ = extract_single_file(archive_path, &path_str, outpath.as_path());
                 }
             }
-        }
     }
 
-    // Parse meta.xml to determine needed files
-    let needed_files = get_needed_files_from_meta(target_dir)?;
+    // Parse the descriptor to determine needed files
+    let needed_files = match format {
+        ArchiveFormat::DwcA => get_needed_files_from_meta(target_dir)?,
+        ArchiveFormat::DwcDp => DataPackage::read(target_dir)?.data_files(),
+    };
 
     // Phase 2: Collect information about files to extract
     let file = std::fs::File::open(archive_path).map_err(|e| ChuckError::FileOpen {
@@ -840,6 +932,7 @@ pub(crate) fn parse_meta_xml(storage_dir: &Path) -> Result<MetaXmlInfo> {
     });
 
     let core_delimiter = parse_delimiter(core_node.attribute("fieldsTerminatedBy"));
+    let core_quote = parse_quote(core_node.attribute("fieldsEnclosedBy"));
 
     // Parse extensions (only supported types)
     let extensions: Vec<ExtensionInfo> = doc
@@ -891,7 +984,7 @@ pub(crate) fn parse_meta_xml(storage_dir: &Path) -> Result<MetaXmlInfo> {
         })
         .collect();
 
-    Ok(MetaXmlInfo { core_files, core_id_column, core_delimiter, extensions })
+    Ok(MetaXmlInfo { core_files, core_id_column, core_delimiter, core_quote, extensions })
 }
 
 #[cfg(test)]

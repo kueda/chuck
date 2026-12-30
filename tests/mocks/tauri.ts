@@ -19,6 +19,7 @@ export function getInjectionScript(
   mockArchive2?: ArchiveInfo,
   mockSearchResults2?: SearchResult,
   customEml?: string,
+  dataPackage?: string,
 ): string {
   // Serialize the mock data
   const mockArchiveJSON = JSON.stringify(mockArchive);
@@ -27,6 +28,7 @@ export function getInjectionScript(
   const mockSearchResults2JSON = mockSearchResults2
     ? JSON.stringify(mockSearchResults2)
     : 'null';
+  const dataPackageJSON = dataPackage ? JSON.stringify(dataPackage) : 'null';
   const customEmlJSON = customEml ? JSON.stringify(customEml) : 'null';
 
   return `
@@ -38,6 +40,7 @@ export function getInjectionScript(
       const mockArchive2 = ${mockArchive2JSON};
       const mockSearchResults2 = ${mockSearchResults2JSON};
       const customEml = ${customEmlJSON};
+      const dataPackage = ${dataPackageJSON};
 
       // Restore state from localStorage to persist across page navigations
       let openCount = parseInt(localStorage.getItem('__MOCK_OPEN_COUNT__') || '0', 10);
@@ -311,6 +314,7 @@ export function getInjectionScript(
 </eml:eml>\`;
 
             const mockMetadata = {
+              data_package: dataPackage,
               xml_files: [
                 {
                   filename: 'meta.xml',

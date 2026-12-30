@@ -8,6 +8,7 @@ import {
   readChuckArchiveInfo,
   showOpenDialog,
 } from '$lib/tauri-api';
+import { ARCHIVE_FORMAT_NAMES, type ArchiveFormat } from '$lib/types/archive';
 import {
   BYTES_PER_OBSERVATION,
   BYTES_PER_OBSERVATION_COMMENTS,
@@ -19,7 +20,7 @@ import {
 } from './size-estimate';
 
 interface Props {
-  onupdatestart: (path: string) => void;
+  onupdatestart: (path: string, format: ArchiveFormat) => void;
 }
 
 const { onupdatestart }: Props = $props();
@@ -63,7 +64,7 @@ function calculateEstimatedUpdateSize(): number | null {
 
 async function handlePickUpdateFile() {
   const result = await showOpenDialog({
-    filters: [{ name: 'Darwin Core Archive', extensions: ['zip'] }],
+    filters: [{ name: 'Archive', extensions: ['zip'] }],
     multiple: false,
   });
   if (!result) return;
@@ -134,6 +135,10 @@ async function handlePickUpdateFile() {
             <td>
               <span class="break-all">{updateFilePath}</span>
             </td>
+          </tr>
+          <tr>
+            <td class="font-semibold">Format</td>
+            <td>{ARCHIVE_FORMAT_NAMES[updateArchiveInfo.format]}</td>
           </tr>
           <tr>
             <td class="font-semibold">Filters</td>
@@ -210,7 +215,11 @@ async function handlePickUpdateFile() {
   type="button"
   class="btn preset-filled w-full"
   disabled={!updateFilePath || !!updateArchiveError || !updateArchiveInfo?.inat_query}
-  onclick={() => updateFilePath && onupdatestart(updateFilePath)}
+  onclick={() => {
+    if (updateFilePath && updateArchiveInfo) {
+      onupdatestart(updateFilePath, updateArchiveInfo.format);
+    }
+  }}
 >
   Update Archive
 </button>

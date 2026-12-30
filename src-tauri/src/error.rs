@@ -34,8 +34,14 @@ pub enum ChuckError {
     #[error("Failed to extract archive")]
     ArchiveExtraction(#[source] zip::result::ZipError),
 
-    #[error("Not a DarwinCore Archive: meta.xml not found in {0}")]
+    #[error("Not a DarwinCore Archive or Data Package: no meta.xml or datapackage.json in {0}")]
     NotADarwinCoreArchive(PathBuf),
+
+    #[error("This Darwin Core Data Package has no occurrences: {0}")]
+    NoOccurrencesInDataPackage(PathBuf),
+
+    #[error("Invalid Darwin Core Data Package: {0}")]
+    InvalidDataPackage(String),
 
     #[error("Invalid file name in path: {0}")]
     InvalidFileName(PathBuf),

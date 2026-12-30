@@ -4,6 +4,7 @@ pub mod multimedia;
 pub mod audiovisual;
 pub mod identification;
 pub mod comment;
+pub mod data_package;
 pub mod meta;
 pub mod conversions;
 pub mod photos;

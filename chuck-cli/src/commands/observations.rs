@@ -111,16 +111,16 @@ pub async fn fetch_observations(
         if opts.file.is_none() {
             return Err("--update requires --file".into());
         }
-        if opts.format == crate::OutputFormat::Dwc && has_filter_args(&opts) {
+        if opts.format.archive_format().is_some() && has_filter_args(&opts) {
             return Err(
-                "--update with --format dwc does not accept filter args; \
+                "--update with an archive does not accept filter args; \
                  filters are read from the archive".into()
             );
         }
     }
 
     // --- DwC update path ---
-    if opts.update && opts.format == crate::OutputFormat::Dwc {
+    if opts.update && opts.format.archive_format().is_some() {
         let zip_path = opts.file.as_deref().unwrap();
         let show_progress = true;
         let progress_manager = ProgressManager::new(show_progress, true);
@@ -175,8 +175,8 @@ pub async fn fetch_observations(
     };
 
     // Spawn writer task based on format
-    match opts.format {
-        crate::OutputFormat::Csv => {
+    match opts.format.archive_format() {
+        None => {
             let writer = CsvOutput::new(opts.file).unwrap();
             let writer_handle = spawn_observation_write_task(writer, rx, progress_manager_clone);
 
@@ -227,7 +227,7 @@ pub async fn fetch_observations(
             writer_result.unwrap();
             fetcher_result.unwrap();
         }
-        crate::OutputFormat::Dwc => {
+        Some(format) => {
             let output_path = opts.file.unwrap_or_else(|| "observations.zip".to_string());
 
             let core_extensions: Vec<chuck_core::DwcaExtension> = opts.dwc_extensions
@@ -236,7 +236,8 @@ pub async fn fetch_observations(
                 .collect();
 
             // Create downloader (CLI uses file-based auth, so no JWT needed)
-            let downloader = Downloader::new(params, core_extensions, opts.fetch_media, None);
+            let downloader = Downloader::new(params, core_extensions, opts.fetch_media, None)
+                .format(format);
 
             // Create progress callback
             let progress_callback = move |progress: chuck_core::downloader::DownloadProgress| {
@@ -292,8 +293,8 @@ async fn update_csv(
             .ok_or("CSV has no 'updated_at' column")?;
         for result in rdr.records() {
             let record = result?;
-            if let Some(val) = record.get(updated_at_idx) {
-                if !val.is_empty() {
+            if let Some(val) = record.get(updated_at_idx)
+                && !val.is_empty() {
                     match &max_updated_at {
                         None => max_updated_at = Some(val.to_string()),
                         Some(current) if val > current.as_str() => {
@@ -302,7 +303,6 @@ async fn update_csv(
                         _ => {}
                     }
                 }
-            }
         }
     }
 

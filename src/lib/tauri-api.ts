@@ -17,7 +17,11 @@ import {
   open as tauriOpen,
   save as tauriSave,
 } from '@tauri-apps/plugin-dialog';
-import type { ArchiveInfo, SearchResult } from '$lib/types/archive';
+import type {
+  ArchiveFormat,
+  ArchiveInfo,
+  SearchResult,
+} from '$lib/types/archive';
 import type { SearchParams } from '$lib/utils/filterCategories';
 
 // Interface for mock Tauri object used in tests
@@ -193,11 +197,11 @@ export async function exportKml(
   return invoke('export_kml', { searchParams, path });
 }
 
-export async function exportDwca(
+export async function exportArchive(
   searchParams: SearchParams,
   path: string,
 ): Promise<void> {
-  return invoke('export_dwca', { searchParams, path });
+  return invoke('export_archive', { searchParams, path });
 }
 
 export async function exportGroupsCsv(
@@ -221,6 +225,7 @@ export async function aggregateByField(
 }
 
 export interface ChuckArchiveInfo {
+  format: ArchiveFormat;
   inat_query: string | null;
   extensions: string[];
   has_media: boolean;
@@ -285,6 +290,7 @@ export interface GenerateParams {
   url_params: string | null;
   fetch_media: boolean;
   extensions: string[];
+  format: ArchiveFormat;
 }
 
 export async function generateInatArchive(
@@ -368,6 +374,8 @@ export interface XmlFile {
 
 export interface ArchiveMetadata {
   xml_files: XmlFile[];
+  /** Contents of datapackage.json, if this is a Darwin Core Data Package */
+  data_package: string | null;
 }
 
 export async function getArchiveMetadata(): Promise<ArchiveMetadata> {

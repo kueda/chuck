@@ -130,8 +130,8 @@ impl From<(&Observation, &HashMap<i32, ShowTaxon>)> for Occurrence {
 
                     // Look up each ancestor in the taxa hash and extract names by rank
                     for ancestor_id in ancestor_ids {
-                        if let Some(ancestor_taxon) = taxa_hash.get(ancestor_id) {
-                            if let Some(rank) = &ancestor_taxon.rank {
+                        if let Some(ancestor_taxon) = taxa_hash.get(ancestor_id)
+                            && let Some(rank) = &ancestor_taxon.rank {
                                 match rank.as_str() {
                                     "kingdom" => k = ancestor_taxon.name.clone(),
                                     "phylum" => p = ancestor_taxon.name.clone(),
@@ -148,7 +148,6 @@ impl From<(&Observation, &HashMap<i32, ShowTaxon>)> for Occurrence {
                                     _ => {} // Ignore other ranks
                                 }
                             }
-                        }
                     }
 
                     (k, p, c, o, sf, f, sbf, t, st, g, sg, sp)
@@ -176,13 +175,6 @@ impl From<(&Observation, &HashMap<i32, ShowTaxon>)> for Occurrence {
             } else {
                 (None, None, None, None, None, None, None, None, None, None, None, None, None, None, None)
             };
-
-        // Determine establishment means based on captive flag
-        let establishment_means = if obs.captive.unwrap_or(false) {
-            Some("managed".to_string())
-        } else {
-            Some("native".to_string()) // Default assumption for wild observations
-        };
 
         let pvt_coords_available = obs.private_geojson.as_ref().is_some();
 
@@ -303,7 +295,7 @@ impl From<(&Observation, &HashMap<i32, ShowTaxon>)> for Occurrence {
                     t.id.map(|id| format!("https://www.inaturalist.org/taxa/{id}"))
                 ),
             occurrence_remarks,
-            establishment_means,
+            establishment_means: None, // Observers don't say, and captive can't tell us
             georeferenced_date: None, // iNaturalist doesn't provide this specifically
             georeference_protocol: None,
             coordinate_uncertainty_in_meters,
@@ -794,11 +786,10 @@ impl From<(&inaturalist::models::Identification, &str, &HashMap<i32, ShowTaxon>)
         let identified_by_id = if let Some(ref user) = identification.user {
             let mut parts = Vec::new();
 
-            if let Some(ref orcid) = user.orcid {
-                if !orcid.is_empty() {
+            if let Some(ref orcid) = user.orcid
+                && !orcid.is_empty() {
                     parts.push(orcid.clone());
                 }
-            }
 
             if let Some(user_id) = user.id {
                 parts.push(format!("https://www.inaturalist.org/users/{user_id}"));
@@ -828,7 +819,7 @@ impl From<(&inaturalist::models::Identification, &str, &HashMap<i32, ShowTaxon>)
             infraspecific_epithet
         ) =
             if let Some(taxon) = &identification.taxon {
-                let mut taxon_ids = vec!(taxon.id.unwrap());
+                let mut taxon_ids = vec![taxon.id.unwrap()];
                 if let Some(ancestor_ids) = &taxon.ancestor_ids {
                     taxon_ids.extend(ancestor_ids.iter());
                 }
@@ -884,11 +875,10 @@ impl From<(&inaturalist::models::Identification, &str, &HashMap<i32, ShowTaxon>)
                             }
                         }
                         // Check for infraspecies by rank_level
-                        if let Some(rank_level) = ancestor_taxon.rank_level {
-                            if rank_level == 5.0 {
+                        if let Some(rank_level) = ancestor_taxon.rank_level
+                            && rank_level == 5.0 {
                                 infraspecies_name = ancestor_taxon.name.clone();
                             }
-                        }
                     }
                 }
 
@@ -1512,6 +1502,17 @@ mod tests {
         let occurrence = Occurrence::from(&obs);
 
         assert_eq!(occurrence.reproductive_condition, Some("fruiting".to_string()));
+    }
+
+    #[test]
+    fn test_establishment_means_is_not_inferred_from_captive() {
+        for captive in [None, Some(false), Some(true)] {
+            let mut obs = Observation::default();
+            obs.captive = captive;
+            let occurrence = Occurrence::from(&obs);
+            assert_eq!(occurrence.captive, captive);
+            assert_eq!(occurrence.establishment_means, None);
+        }
     }
 
     #[test]
