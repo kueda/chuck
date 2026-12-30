@@ -85,7 +85,10 @@ test.describe('Dark mode', () => {
 
   test('an occurrence is legible', async ({ page }) => {
     await switchToView(page, 'table');
-    await page.locator('.occurrence-row').first().click();
+    const row = page.locator('.occurrence-row').first();
+    // Rows do nothing when clicked until they've loaded
+    await expect(row).toContainText('TEST-001');
+    await row.click();
     const drawer = page.getByTestId('occurrence-drawer');
     await expect(drawer).toBeVisible();
     await expect(drawer.getByText('Loading...')).toBeHidden();

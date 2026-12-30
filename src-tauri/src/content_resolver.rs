@@ -51,7 +51,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
 
 /// The iOS file picker percent-encodes anything in a file's name that isn't
 /// allowed in a URL, like spaces
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(target_os = "ios", all(test, unix)))]
 fn path_from_file_url(url: &str) -> Option<String> {
     let path = url::Url::parse(url).ok()?.to_file_path().ok()?;
     path.to_str().map(String::from)

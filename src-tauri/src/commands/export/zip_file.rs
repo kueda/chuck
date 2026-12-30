@@ -15,6 +15,7 @@ use crate::error::{ChuckError, Result};
 /// overwriting what it's reading.
 pub(super) fn create_zip(dest: &Path) -> Result<ZipWriter<NamedTempFile>> {
     let dir = dest.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = tempfile::Builder::new();
     // Temp files are only readable by their owner by default
     #[cfg(unix)]
