@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { mockArchive, mockSearchResult } from './fixtures/archive-data';
 import { openArchive, setupMockTauri, waitForAppReady } from './helpers/setup';
 
@@ -17,6 +17,42 @@ async function expectNoSidewaysScroll(page: Page) {
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+}
+
+const photo = (color: string) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200">
+      <rect width="100%" height="100%" fill="${color}"/></svg>`,
+  )}`;
+
+// Gives the first occurrence two photos
+async function setupPhotos(page: Page) {
+  const urls = ['http://photos.test/red', 'http://photos.test/blue'];
+  await page.route('http://photos.test/*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: decodeURIComponent(
+        photo(route.request().url().split('/').pop() as string).split(',')[1],
+      ),
+    }),
+  );
+  const [occurrence, ...others] = mockSearchResult.results;
+  await setupMockTauri(page, {
+    searchResult: {
+      ...mockSearchResult,
+      results: [
+        {
+          ...occurrence,
+          multimedia: urls.map((identifier) => ({
+            occurrenceID: '1',
+            identifier,
+            type: 'StillImage',
+          })),
+        },
+        ...others,
+      ],
+    },
+  });
 }
 
 const card = (page: Page) => page.locator('main .grid button').first();
@@ -214,12 +250,6 @@ test.describe('Phones', () => {
 test.describe('Photos on phones', () => {
   test.use({ viewport: PHONE, hasTouch: true, userAgent: IPHONE_UA });
 
-  const photo = (color: string) =>
-    `data:image/svg+xml,${encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200">
-        <rect width="100%" height="100%" fill="${color}"/></svg>`,
-    )}`;
-
   // Playwright can tap, but it can't pinch or swipe
   async function touch(
     page: Page,
@@ -248,32 +278,7 @@ test.describe('Photos on phones', () => {
   }
 
   test.beforeEach(async ({ page }) => {
-    const urls = ['http://photos.test/red', 'http://photos.test/blue'];
-    await page.route('http://photos.test/*', (route) =>
-      route.fulfill({
-        contentType: 'image/svg+xml',
-        body: decodeURIComponent(
-          photo(route.request().url().split('/').pop() as string).split(',')[1],
-        ),
-      }),
-    );
-    const [occurrence, ...others] = mockSearchResult.results;
-    await setupMockTauri(page, {
-      searchResult: {
-        ...mockSearchResult,
-        results: [
-          {
-            ...occurrence,
-            multimedia: urls.map((identifier) => ({
-              occurrenceID: '1',
-              identifier,
-              type: 'StillImage',
-            })),
-          },
-          ...others,
-        ],
-      },
-    });
+    await setupPhotos(page);
     await page.goto('/');
     await waitForAppReady(page);
     await openArchive(page);
@@ -334,6 +339,17 @@ test.describe('Photos on phones', () => {
     ).toPass();
   });
 
+  test('still fit after turning the phone', async ({ page }) => {
+    const height = async () =>
+      (await page.getByAltText('Full size').boundingBox())?.height ?? 0;
+    await expect.poll(() => width(page)).toBeLessThanOrEqual(PHONE.width);
+    await page.setViewportSize({ width: PHONE.height, height: PHONE.width });
+    await expect.poll(height).toBeCloseTo(PHONE.width * 0.95, 0);
+    await page.setViewportSize(PHONE);
+    await expect.poll(() => width(page)).toBeCloseTo(PHONE.width * 0.95, 0);
+    await expect(page.getByTitle('Zoom out (-)')).toBeDisabled();
+  });
+
   test('change by swiping', async ({ page }) => {
     await expect(page.getByText('1 / 2 photos')).toBeVisible();
     await touch(page, 'touchstart', [[300, 400]]);
@@ -346,6 +362,117 @@ test.describe('Photos on phones', () => {
     await expect(page.getByText('1 / 2 photos')).toBeVisible();
   });
 });
+
+test.describe('Files opened from other apps', () => {
+  test.use({ viewport: PHONE, hasTouch: true, userAgent: IPHONE_UA });
+
+  const openFile = (path: string) =>
+    (window as unknown as MockFiles).__MOCK_TAURI__.openFile(path);
+  const openedPaths = (page: Page) =>
+    page.evaluate(
+      () => (window as unknown as MockFiles).__MOCK_TAURI__.openedPaths,
+    );
+
+  test('open whether or not Chuck is already running', async ({ page }) => {
+    await setupMockTauri(page);
+    // The system can say which file to open before the page has loaded
+    await page.addInitScript(openFile, 'content://files/1');
+    await page.goto('/');
+    await expect(card(page)).toBeVisible();
+    expect(await openedPaths(page)).toEqual(['content://files/1']);
+
+    await page.evaluate(openFile, 'content://files/2');
+    await expect
+      .poll(() => openedPaths(page))
+      .toEqual(['content://files/1', 'content://files/2']);
+  });
+});
+
+test.describe('Notches and status bars', () => {
+  test.use({ hasTouch: true, userAgent: IPHONE_UA });
+
+  for (const { name, viewport, insets } of [
+    {
+      name: 'iPhone',
+      viewport: PHONE,
+      insets: { top: 47, right: 0, bottom: 34, left: 0 },
+    },
+    {
+      name: 'sideways iPhone',
+      viewport: { width: PHONE.height, height: PHONE.width },
+      insets: { top: 0, right: 47, bottom: 21, left: 47 },
+    },
+    {
+      name: 'iPad',
+      viewport: { width: 820, height: 1180 },
+      insets: { top: 24, right: 0, bottom: 20, left: 0 },
+    },
+  ]) {
+    test(`do not cover controls on an ${name}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await setupPhotos(page);
+      await page.goto('/');
+      await waitForAppReady(page);
+      await openArchive(page);
+      await page.evaluate((insets) => {
+        for (const [side, size] of Object.entries(insets))
+          document.documentElement.style.setProperty(
+            `--safe-${side}`,
+            `${size}px`,
+          );
+      }, insets);
+
+      const expectClear = async (locator: Locator) => {
+        await expect(async () => {
+          const box = await locator.boundingBox();
+          if (!box) throw new Error('Not visible');
+          expect(box.x).toBeGreaterThanOrEqual(insets.left);
+          expect(box.y).toBeGreaterThanOrEqual(insets.top);
+          expect(box.x + box.width).toBeLessThanOrEqual(
+            viewport.width - insets.right,
+          );
+          expect(box.y + box.height).toBeLessThanOrEqual(
+            viewport.height - insets.bottom,
+          );
+        }).toPass({ timeout: 3000 });
+      };
+
+      const filters = page.getByRole('button', { name: 'Filters' });
+      if (await filters.isVisible()) {
+        await expectClear(filters);
+        await filters.click();
+        await expectClear(page.getByRole('button', { name: /^Sort/ }));
+        const done = page.getByRole('button', { name: /^Show .*occurrences$/ });
+        await expectClear(done);
+        await done.click();
+      } else {
+        await expectClear(page.getByRole('button', { name: /^Sort/ }));
+      }
+      await expectClear(page.getByRole('button', { name: 'More' }));
+
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('menuitem', { name: 'Archive Metadata' }).click();
+      const back = page.getByRole('button', { name: 'Back' });
+      await expectClear(back);
+      await back.click();
+
+      await card(page).click();
+      const drawer = page.getByTestId('occurrence-drawer');
+      await expectClear(drawer.getByRole('button', { name: 'Close' }));
+      await drawer.getByRole('button', { name: 'Photo' }).first().click();
+      await expectClear(page.getByLabel('Reset zoom'));
+      await expectClear(page.getByLabel('Previous photo'));
+      await expectClear(page.getByLabel('Next photo'));
+      await expectClear(page.getByText(/^Zoom:/));
+      const viewer = page.locator('[role="dialog"]').last();
+      await expectClear(viewer.locator('button', { hasText: 'Close' }));
+    });
+  }
+});
+
+interface MockFiles {
+  __MOCK_TAURI__: { openFile: (path: string) => void; openedPaths: string[] };
+}
 
 interface MockLocation {
   __MOCK_LOCATION__: {

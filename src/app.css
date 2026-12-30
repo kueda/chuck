@@ -5,6 +5,28 @@
 @import "@skeletonlabs/skeleton-svelte";
 @import "@skeletonlabs/skeleton/themes/cerberus";
 
+/* Parts of the screen covered by things like notches and status bars */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* Like p-*, but with enough padding to stay clear of those */
+@utility p-safe-* {
+  padding-top: max(calc(var(--spacing) * --value(integer)), var(--safe-top));
+  padding-right: max(
+    calc(var(--spacing) * --value(integer)),
+    var(--safe-right)
+  );
+  padding-bottom: max(
+    calc(var(--spacing) * --value(integer)),
+    var(--safe-bottom)
+  );
+  padding-left: max(calc(var(--spacing) * --value(integer)), var(--safe-left));
+}
+
 table thead th {
   font-weight: bold;
   border-bottom: 1px solid black;

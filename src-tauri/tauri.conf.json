@@ -22,7 +22,7 @@
         "default-src": "'self' tiles: http://tiles.localhost basemap: http://basemap.localhost",
         "img-src": "'self' data: blob: tiles: asset: *",
         "connect-src": "'self' tiles: http://tiles.localhost basemap: http://basemap.localhost ipc: http://ipc.localhost https://tile.openstreetmap.org:* https://build.protomaps.com https://api.inaturalist.org:*",
-        "media-src": "'self' asset: https:",
+        "media-src": "'self' asset: http://asset.localhost https:",
         "object-src": "'none'",
         "frame-src": "'self'",
         "worker-src": "blob:"
@@ -39,7 +39,7 @@
     "active": true,
     "targets": "all",
     "iOS": {
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "17.5"
     },
     "fileAssociations": [
       {

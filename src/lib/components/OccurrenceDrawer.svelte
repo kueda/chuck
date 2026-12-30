@@ -267,7 +267,7 @@ const coreFields = {
           }
         }}
       >
-        <header class="sticky top-0 bg-white dark:bg-gray-800 px-4 md:px-6 py-4 max-md:pt-[max(1rem,env(safe-area-inset-top))] gap-2 flex items-center justify-between z-10">
+        <header class="sticky top-0 bg-white dark:bg-gray-800 p-safe-4 md:pl-6 md:pr-[max(1.5rem,var(--safe-right))] gap-2 flex items-center justify-between z-10">
           <div class="flex items-center gap-2 md:gap-4">
             {#if onPrevious}
               <button
@@ -298,7 +298,7 @@ const coreFields = {
         </header>
 
         <!-- Content -->
-        <div bind:this={drawerContent} class="break-words px-4 md:px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div bind:this={drawerContent} class="break-words px-4 md:pl-6 md:pr-[max(1.5rem,var(--safe-right))] pb-[max(1.5rem,var(--safe-bottom))]">
           {#if loading}
             <div class="flex justify-center items-center h-64">
               <div class="text-gray-500 dark:text-gray-400">Loading...</div>

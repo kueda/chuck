@@ -4,14 +4,18 @@ import android.app.Activity
 import android.net.Uri
 import android.provider.OpenableColumns
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.concurrent.thread
 
-private class ResolveArgs {
+// Release builds rename or remove the properties of classes without this annotation
+@InvokeArg
+internal class ResolveArgs {
     var uri: String = ""
 }
 
@@ -24,6 +28,11 @@ class ContentResolverPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("Missing uri parameter")
             return
         }
+        // Commands run on the main thread, and copying a big file there would freeze the app
+        thread { copyToCache(uri, invoke) }
+    }
+
+    private fun copyToCache(uri: String, invoke: Invoke) {
         try {
             val contentUri = Uri.parse(uri)
             val inputStream = activity.contentResolver.openInputStream(contentUri) ?: run {

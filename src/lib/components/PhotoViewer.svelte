@@ -66,6 +66,9 @@ let panY = $state(0);
 let imgElement: HTMLImageElement | null = $state(null);
 let loadedPhotoUrl = $state<string | null>(null);
 let containerElement: HTMLDivElement | null = $state(null);
+// These change when the window is resized or the device is rotated
+let containerWidth = $state(0);
+let containerHeight = $state(0);
 let convertedPhotoUrl = $state<string | null>(null);
 let navPrevButton: HTMLButtonElement | null = $state(null);
 let navNextButton: HTMLButtonElement | null = $state(null);
@@ -121,21 +124,15 @@ const minZoom = $derived.by(() => {
     return FALLBACK_MIN_ZOOM;
   }
 
-  const containerRect = containerElement.getBoundingClientRect();
   const { naturalWidth, naturalHeight } = imgElement;
 
-  if (
-    !naturalWidth ||
-    !naturalHeight ||
-    !containerRect.width ||
-    !containerRect.height
-  ) {
+  if (!naturalWidth || !naturalHeight || !containerWidth || !containerHeight) {
     return FALLBACK_MIN_ZOOM;
   }
 
   // Calculate zoom to fit width and height
-  const fitWidthZoom = containerRect.width / naturalWidth;
-  const fitHeightZoom = containerRect.height / naturalHeight;
+  const fitWidthZoom = containerWidth / naturalWidth;
+  const fitHeightZoom = containerHeight / naturalHeight;
 
   // Use the smaller zoom to ensure image fits in both dimensions
   // Add a small margin (0.95) to ensure it fits comfortably
@@ -146,17 +143,13 @@ const isPannable = $derived.by(() => {
   // Explicitly depend on zoom to trigger reactivity
   if (!imgElement || !containerElement || !zoom) return false;
 
-  const containerRect = containerElement.getBoundingClientRect();
-
   // Use natural dimensions scaled by zoom for accurate calculation
   // This avoids timing issues with getBoundingClientRect after zoom changes
   const scaledWidth = imgElement.naturalWidth * zoom;
   const scaledHeight = imgElement.naturalHeight * zoom;
 
   // Image is pannable if scaled dimensions are larger than container
-  return (
-    scaledWidth > containerRect.width || scaledHeight > containerRect.height
-  );
+  return scaledWidth > containerWidth || scaledHeight > containerHeight;
 });
 
 let isDragging = $state(false);
@@ -175,7 +168,7 @@ $effect(() => {
   }
 });
 
-// Reset zoom and pan when displayPhotoUrl changes
+// Reset zoom and pan when displayPhotoUrl or the size of the container changes
 $effect(() => {
   if (displayPhotoUrl) {
     zoom = minZoom;
@@ -587,7 +580,7 @@ function handleMouseUp(e: MouseEvent) {
           }
         }}
       >
-        <Dialog.CloseTrigger class={`${BTN_BASE_CLASSES.join(' ')} top-[max(1rem,env(safe-area-inset-top))] right-4`}>
+        <Dialog.CloseTrigger class={`${BTN_BASE_CLASSES.join(' ')} top-[max(1rem,var(--safe-top))] right-[max(1rem,var(--safe-right))]`}>
           <X size={24} />
           Close
         </Dialog.CloseTrigger>
@@ -596,7 +589,7 @@ function handleMouseUp(e: MouseEvent) {
           <button
             bind:this={navPrevButton}
             type="button"
-            class={`${NAV_BTN_CLASSES.join(' ')} left-4`}
+            class={`${NAV_BTN_CLASSES.join(' ')} left-[calc(var(--spacing)*4+var(--safe-left))]`}
             onclick={navigatePrevious}
             aria-label="Previous photo"
             title="Previous photo (&larr;)"
@@ -607,7 +600,7 @@ function handleMouseUp(e: MouseEvent) {
           <button
             bind:this={navNextButton}
             type="button"
-            class={`${NAV_BTN_CLASSES.join(' ')} right-4`}
+            class={`${NAV_BTN_CLASSES.join(' ')} right-[max(1rem,var(--safe-right))]`}
             onclick={navigateNext}
             aria-label="Next photo"
             title="Next photo (&rarr;)"
@@ -621,6 +614,8 @@ function handleMouseUp(e: MouseEvent) {
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <div
             bind:this={containerElement}
+            bind:offsetWidth={containerWidth}
+            bind:offsetHeight={containerHeight}
             class="overflow-auto w-full h-full flex items-center justify-center touch-none"
             role="application"
             tabindex="0"
@@ -649,7 +644,7 @@ function handleMouseUp(e: MouseEvent) {
           <button
             bind:this={zoomInButton}
             type="button"
-            class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-34 right-4`}
+            class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-[calc(var(--spacing)*34+var(--safe-bottom))] right-[max(1rem,var(--safe-right))]`}
             onclick={zoomIn}
             disabled={zoom >= MAX_ZOOM}
             aria-label="Zoom in"
@@ -660,7 +655,7 @@ function handleMouseUp(e: MouseEvent) {
           <button
             bind:this={zoomOutButton}
             type="button"
-            class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-20 right-4`}
+            class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-[calc(var(--spacing)*20+var(--safe-bottom))] right-[max(1rem,var(--safe-right))]`}
             onclick={zoomOut}
             disabled={zoom <= minZoom}
             aria-label="Zoom out"
@@ -671,7 +666,7 @@ function handleMouseUp(e: MouseEvent) {
           <button
             bind:this={resetZoomButton}
             type="button"
-            class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-6 right-4`}
+            class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-[calc(var(--spacing)*6+var(--safe-bottom))] right-[max(1rem,var(--safe-right))]`}
             onclick={resetZoom}
             disabled={zoom === minZoom && panX === 0 && panY === 0}
             aria-label="Reset zoom"
@@ -685,7 +680,7 @@ function handleMouseUp(e: MouseEvent) {
             <button
               bind:this={panUpButton}
               type="button"
-              class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-20 left-18`}
+              class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-[calc(var(--spacing)*20+var(--safe-bottom))] left-[calc(var(--spacing)*18+var(--safe-left))]`}
               onclick={panUp}
               aria-label="Pan up"
               title="Pan up (&uarr;)"
@@ -695,7 +690,7 @@ function handleMouseUp(e: MouseEvent) {
             <button
               bind:this={panLeftButton}
               type="button"
-              class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-6 left-4`}
+              class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-[calc(var(--spacing)*6+var(--safe-bottom))] left-[calc(var(--spacing)*4+var(--safe-left))]`}
               onclick={panLeft}
               aria-label="Pan left"
               title="Pan left (&larr;)"
@@ -705,7 +700,7 @@ function handleMouseUp(e: MouseEvent) {
             <button
               bind:this={panRightButton}
               type="button"
-              class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-6 left-32`}
+              class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-[calc(var(--spacing)*6+var(--safe-bottom))] left-[calc(var(--spacing)*32+var(--safe-left))]`}
               onclick={panRight}
               aria-label="Pan right"
               title="Pan right (&rarr;)"
@@ -715,7 +710,7 @@ function handleMouseUp(e: MouseEvent) {
             <button
               bind:this={panDownButton}
               type="button"
-              class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-6 left-18`}
+              class={`${CONTROL_BTN_CLASSES.join(' ')} bottom-[calc(var(--spacing)*6+var(--safe-bottom))] left-[calc(var(--spacing)*18+var(--safe-left))]`}
               onclick={panDown}
               aria-label="Pan down"
               title="Pan down (&darr;)"
@@ -727,7 +722,7 @@ function handleMouseUp(e: MouseEvent) {
           <div
             class="
               absolute
-              bottom-4
+              bottom-[calc(var(--spacing)*4+var(--safe-bottom))]
               left-1/2
               -translate-x-1/2
               bg-black/50

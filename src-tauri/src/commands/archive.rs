@@ -119,12 +119,14 @@ pub async fn open_archive(
     use std::sync::mpsc;
 
     let base_dir = get_archives_dir(app.clone())?;
-    let path = crate::content_resolver::resolve_path(&app, path);
-    let path_clone = path.clone();
 
     // Emit initial importing status
     app.emit("archive-open-progress", ArchiveOpenProgress::Importing)
         .map_err(|e| ChuckError::Tauri(e.to_string()))?;
+
+    // This can take a while on Android, which has to copy the file
+    let path = crate::content_resolver::resolve_path(&app, path);
+    let path_clone = path.clone();
 
     // Drop the cached ZipArchive before opening a new archive. On Windows,
     // open file handles prevent deletion, so release it before the new archive
@@ -222,8 +224,8 @@ pub async fn open_archive(
     }
 }
 
-/// Returns and clears the file path passed via CLI args (file association on
-/// Windows/Linux). Returns None if no file was passed or it was already consumed.
+/// Returns and clears the path or URL of the file someone opened with Chuck.
+/// Returns None if there wasn't one or it was already consumed.
 #[tauri::command]
 pub fn get_opened_file(app: tauri::AppHandle) -> Option<String> {
     let state = app.state::<crate::OpenedFile>();

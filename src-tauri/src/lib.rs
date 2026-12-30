@@ -15,11 +15,13 @@ use tauri::image::Image;
 #[cfg(desktop)]
 use tauri::menu::{AboutMetadata, Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{Emitter, Manager};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", mobile))]
 use tauri::RunEvent;
 
-/// Holds a file path passed via CLI args (Windows/Linux file association).
-/// The frontend retrieves this once on startup via the `get_opened_file` command.
+/// Holds the path or URL of a file someone opened with Chuck. It comes from CLI
+/// args on Windows and Linux, and from an event everywhere else. The frontend
+/// takes it with the `get_opened_file` command on startup, and again whenever it
+/// gets a `file-open` event.
 struct OpenedFile(Mutex<Option<String>>);
 
 /// Holds a cached ZipArchive for fast photo extraction.
@@ -49,7 +51,14 @@ fn cover_screen(webview: tauri::webview::PlatformWebview) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Check CLI args for a file path (Windows/Linux file association)
+    let opened_file = std::env::args()
+        .nth(1)
+        .filter(|arg| arg.to_lowercase().ends_with(".zip"));
+
     tauri::Builder::default()
+        // The system can ask to open a file before setup runs
+        .manage(OpenedFile(Mutex::new(opened_file)))
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Debug)
@@ -124,12 +133,6 @@ pub fn run() {
 
             // Initialize zip state (populated on first archive open or photo request)
             app.manage(ZipState(Mutex::new(None)));
-
-            // Check CLI args for a file path (Windows/Linux file association)
-            let opened_file = std::env::args()
-                .nth(1)
-                .filter(|arg| arg.to_lowercase().ends_with(".zip"));
-            app.manage(OpenedFile(Mutex::new(opened_file)));
 
             #[cfg(desktop)]
             {
@@ -364,12 +367,19 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", mobile))]
             if let RunEvent::Opened { urls } = _event
-                && let Some(url) = urls.first()
-                    && let Ok(path) = url.to_file_path() {
-                        let path_str = path.to_string_lossy().to_string();
-                        let _ = _app.emit("file-open", path_str);
+                && let Some(url) = urls.first() {
+                    // Android has content:// URLs, which open_archive handles
+                    let path = match url.to_file_path() {
+                        Ok(path) => path.to_string_lossy().to_string(),
+                        Err(_) => url.to_string(),
+                    };
+                    // This can happen before the page is ready to hear about it
+                    if let Ok(mut opened_file) = _app.state::<OpenedFile>().0.lock() {
+                        *opened_file = Some(path);
                     }
+                    let _ = _app.emit("file-open", ());
+                }
         });
 }

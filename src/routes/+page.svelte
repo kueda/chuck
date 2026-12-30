@@ -415,6 +415,12 @@ async function openArchiveFromPath(path: string) {
   }
 }
 
+// Opens the file someone opened with Chuck, if there is one
+async function openOpenedFile() {
+  const path = await getOpenedFile();
+  if (path) await openArchiveFromPath(path);
+}
+
 async function openArchive() {
   const path = await showOpenDialog({
     filters: [
@@ -470,10 +476,8 @@ onMount(() => {
       // it's ok if there's no open archive
     });
 
-  // Check if the app was launched via file association (Windows/Linux)
-  getOpenedFile().then((path) => {
-    if (path) openArchiveFromPath(path);
-  });
+  // Check if the app was launched by opening a file
+  openOpenedFile();
 
   // Listen for menu events
   let unlistenMenu: (() => void) | undefined;
@@ -505,9 +509,7 @@ onMount(() => {
 
   // Listen for file association events (e.g. drop on Dock icon, "Open With")
   let unlistenFileOpen: (() => void) | undefined;
-  listen<string>('file-open', (event) => {
-    openArchiveFromPath(event.payload);
-  }).then((unlistenFn) => {
+  listen('file-open', openOpenedFile).then((unlistenFn) => {
     unlistenFileOpen = unlistenFn;
   });
 
@@ -627,17 +629,14 @@ onMount(() => {
   </div>
 {:else if archive}
   <div
-    class="flex flex-row p-4 fixed w-full h-dvh max-md:p-2
-      max-md:pt-[max(0.5rem,env(safe-area-inset-top))]
-      max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+    class="flex flex-row p-safe-4 fixed w-full h-dvh max-md:p-safe-2"
   >
     <!-- This covers narrow screens when it's open -->
     <aside
       class={[
         'flex flex-col md:relative md:pe-4 md:w-82',
         'max-md:fixed max-md:inset-0 max-md:z-40 max-md:bg-white max-md:dark:bg-surface-950',
-        'max-md:p-4 max-md:pt-[max(1rem,env(safe-area-inset-top))]',
-        'max-md:pb-[max(1rem,env(safe-area-inset-bottom))]',
+        'max-md:p-safe-4',
         !filtersOpen && 'max-md:hidden',
       ]}
     >
@@ -892,8 +891,7 @@ onMount(() => {
 
 {#if overlay}
   <div
-    class="fixed inset-0 z-40 bg-white dark:bg-surface-950 flex flex-col
-      pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+    class="fixed inset-0 z-40 bg-white dark:bg-surface-950 flex flex-col p-safe-0"
   >
     <button
       type="button"

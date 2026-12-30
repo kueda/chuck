@@ -49,9 +49,17 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
+/// The iOS file picker percent-encodes anything in a file's name that isn't
+/// allowed in a URL, like spaces
+#[cfg(any(target_os = "ios", test))]
+fn path_from_file_url(url: &str) -> Option<String> {
+    let path = url::Url::parse(url).ok()?.to_file_path().ok()?;
+    path.to_str().map(String::from)
+}
+
 /// On Android, copies a content:// URI to a temp file and returns the real path.
 /// On iOS, the file picker returns a file:// URL after copying to the app sandbox
-/// (fileAccessMode: 'copy'); strip the scheme to get the real path.
+/// (fileAccessMode: 'copy'); converts it to a real path.
 /// On other platforms, returns the path unchanged.
 pub fn resolve_path<R: Runtime>(app: &AppHandle<R>, path: String) -> String {
     #[cfg(target_os = "android")]
@@ -66,10 +74,24 @@ pub fn resolve_path<R: Runtime>(app: &AppHandle<R>, path: String) -> String {
         }
     }
     #[cfg(target_os = "ios")]
-    if let Some(p) = path.strip_prefix("file://") {
-        return p.to_string();
+    if let Some(p) = path_from_file_url(&path) {
+        return p;
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let _ = app;
     path
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_path_from_file_url_decodes_names() {
+        assert_eq!(
+            path_from_file_url("file:///private/tmp/My%20Archive%20%C3%B1.zip").as_deref(),
+            Some("/private/tmp/My Archive ñ.zip")
+        );
+        assert_eq!(path_from_file_url("/private/tmp/100%25.zip"), None);
+    }
 }

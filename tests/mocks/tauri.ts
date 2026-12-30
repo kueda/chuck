@@ -57,6 +57,8 @@ export function getInjectionScript(
       }
 
       let eventListeners = new Map();
+      let openedFile = null;
+      const openedPaths = [];
 
       // Mock invoke function
       const mockInvoke = async (command, args) => {
@@ -67,6 +69,7 @@ export function getInjectionScript(
 
         switch (command) {
           case 'open_archive':
+            openedPaths.push(args.path);
             openCount++;
             localStorage.setItem('__MOCK_OPEN_COUNT__', openCount.toString());
             if (openCount === 1) {
@@ -78,8 +81,11 @@ export function getInjectionScript(
             }
             return currentArchive;
 
-          case 'get_opened_file':
-            return null;
+          case 'get_opened_file': {
+            const path = openedFile;
+            openedFile = null;
+            return path;
+          }
 
           case 'current_archive':
             if (!currentArchive) {
@@ -383,6 +389,12 @@ export function getInjectionScript(
         }
       };
 
+      // Function to open a file from outside of the app (for testing)
+      const openFile = (path) => {
+        openedFile = path;
+        eventListeners.get('file-open')?.({ event: 'file-open', payload: null });
+      };
+
       // Intercept dynamic imports
       const originalImport = window.__import || (async (specifier) => {
         throw new Error('Dynamic import not supported');
@@ -435,6 +447,8 @@ export function getInjectionScript(
         getCurrentWebview: mockGetCurrentWebview,
         listen: mockListen,
         triggerMenuOpen: triggerMenuOpen,
+        openFile,
+        openedPaths,
       };
 
       console.log('[Mock Tauri] Mocks injected successfully');

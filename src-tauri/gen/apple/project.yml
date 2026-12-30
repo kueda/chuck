@@ -2,7 +2,7 @@ name: chuck-app
 options:
   bundleIdPrefix: net.kueda.chuck
   deploymentTarget:
-    iOS: 15.0
+    iOS: 17.5
 fileGroups: [../../src]
 configs:
   debug: debug
