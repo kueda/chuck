@@ -94,7 +94,7 @@ jobs:
       # last command fails
       - name: Run backend tests on Windows
         if: matrix.os == 'windows'
-        run: cargo test
+        run: cargo test --no-fail-fast
 
       - name: Run frontend unit tests on Windows
         if: ${{ !cancelled() && matrix.os == 'windows' }}
