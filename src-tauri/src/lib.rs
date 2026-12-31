@@ -1,5 +1,6 @@
 mod basemap;
 mod commands;
+pub mod content_resolver;
 pub mod db;
 pub mod dwca;
 pub mod error;
@@ -11,13 +12,16 @@ use std::sync::Mutex;
 
 use chuck_core::auth::AuthCache;
 use tauri::image::Image;
+#[cfg(desktop)]
 use tauri::menu::{AboutMetadata, Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{Emitter, Manager};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", mobile))]
 use tauri::RunEvent;
 
-/// Holds a file path passed via CLI args (Windows/Linux file association).
-/// The frontend retrieves this once on startup via the `get_opened_file` command.
+/// Holds the path or URL of a file someone opened with Chuck. It comes from CLI
+/// args on Windows and Linux, and from an event everywhere else. The frontend
+/// takes it with the `get_opened_file` command on startup, and again whenever it
+/// gets a `file-open` event.
 struct OpenedFile(Mutex<Option<String>>);
 
 /// Holds a cached ZipArchive for fast photo extraction.
@@ -30,9 +34,31 @@ pub(crate) struct ZipState(pub Mutex<Option<zip::ZipArchive<std::fs::File>>>);
 #[cfg(desktop)]
 pub(crate) struct ExportArchiveItem(pub tauri::menu::MenuItem<tauri::Wry>);
 
+/// Before iOS 26, web views leave the notch and home indicator out of the
+/// page's height even when the page covers them, so it ends too soon
+#[cfg(target_os = "ios")]
+fn cover_screen(webview: tauri::webview::PlatformWebview) {
+    use objc2::{msg_send, runtime::AnyObject};
+    // UIScrollViewContentInsetAdjustmentNever
+    const NEVER: isize = 2;
+    // Safe because with_webview calls this on the main thread with a WKWebView
+    unsafe {
+        let webview = webview.inner() as *mut AnyObject;
+        let scroll_view: *mut AnyObject = msg_send![webview, scrollView];
+        let _: () = msg_send![scroll_view, setContentInsetAdjustmentBehavior: NEVER];
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Check CLI args for a file path (Windows/Linux file association)
+    let opened_file = std::env::args()
+        .nth(1)
+        .filter(|arg| arg.to_lowercase().ends_with(".zip"));
+
     tauri::Builder::default()
+        // The system can ask to open a file before setup runs
+        .manage(OpenedFile(Mutex::new(opened_file)))
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Debug)
@@ -57,6 +83,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(crate::tile_server::init())
         .plugin(crate::basemap::init())
+        .plugin(crate::content_resolver::init())
         .invoke_handler(tauri::generate_handler![
             commands::archive::open_archive,
             commands::archive::get_opened_file,
@@ -93,18 +120,22 @@ pub fn run() {
             basemap::commands::reverse_geocode,
         ])
         .setup(|app| {
+            #[cfg(mobile)]
+            app.handle().plugin(tauri_plugin_geolocation::init())?;
+
+            #[cfg(target_os = "ios")]
+            if let Some(window) = app.get_webview_window("main") {
+                window.with_webview(cover_screen)?;
+            }
+
             // Initialize auth cache (lazy - won't access keychain until first use)
             app.manage(AuthCache::new());
 
             // Initialize zip state (populated on first archive open or photo request)
             app.manage(ZipState(Mutex::new(None)));
 
-            // Check CLI args for a file path (Windows/Linux file association)
-            let opened_file = std::env::args()
-                .nth(1)
-                .filter(|arg| arg.to_lowercase().ends_with(".zip"));
-            app.manage(OpenedFile(Mutex::new(opened_file)));
-
+            #[cfg(desktop)]
+            {
             let open_item = MenuItemBuilder::with_id("open", "Open...")
                 .accelerator("CmdOrCtrl+O")
                 .build(app)?;
@@ -329,18 +360,26 @@ pub fn run() {
                     }
                 }
             });
+            } // end #[cfg(desktop)]
 
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", mobile))]
             if let RunEvent::Opened { urls } = _event
-                && let Some(url) = urls.first()
-                    && let Ok(path) = url.to_file_path() {
-                        let path_str = path.to_string_lossy().to_string();
-                        let _ = _app.emit("file-open", path_str);
+                && let Some(url) = urls.first() {
+                    // Android has content:// URLs, which open_archive handles
+                    let path = match url.to_file_path() {
+                        Ok(path) => path.to_string_lossy().to_string(),
+                        Err(_) => url.to_string(),
+                    };
+                    // This can happen before the page is ready to hear about it
+                    if let Ok(mut opened_file) = _app.state::<OpenedFile>().0.lock() {
+                        *opened_file = Some(path);
                     }
+                    let _ = _app.emit("file-open", ());
+                }
         });
 }

@@ -16,6 +16,7 @@ import {
 import Agent from '$lib/components/Agent.svelte';
 import Markup from '$lib/components/Markup.svelte';
 import Taxon from '$lib/components/Taxon.svelte';
+import { closeOnBack } from '$lib/composables/closeOnBack.svelte';
 import { invoke } from '$lib/tauri-api';
 import type {
   Audiovisual,
@@ -133,6 +134,14 @@ $effect(() => {
   }
 });
 
+closeOnBack(
+  () => open,
+  () => {
+    open = false;
+    onClose();
+  },
+);
+
 async function loadOccurrence() {
   if (!occurrenceId) return;
 
@@ -226,6 +235,11 @@ const coreFields = {
 };
 </script>
 
+<!-- Lets long names wrap between words, e.g. coordinateUncertainty / InMeters -->
+{#snippet label(name: string)}
+  {#each name.match(/[A-Z]*[^A-Z]+|[A-Z]+/g) ?? [] as word, i}{#if i > 0}<wbr />{/if}{word}{/each}
+{/snippet}
+
 <Dialog
   {open}
   closeOnInteractOutside={true}
@@ -237,7 +251,7 @@ const coreFields = {
     />
     <Dialog.Positioner class="fixed inset-0 z-50 flex justify-end">
       <Dialog.Content
-        class="h-screen w-[70%] bg-white dark:bg-gray-800 shadow-xl overflow-y-auto animate-slide-in-right"
+        class="h-dvh w-full md:w-[70%] bg-white dark:bg-gray-800 shadow-xl overflow-y-auto animate-slide-in-right"
         data-testid="occurrence-drawer"
         tabindex={0}
         onkeydown={(e) => {
@@ -253,8 +267,8 @@ const coreFields = {
           }
         }}
       >
-        <header class="sticky top-0 bg-white dark:bg-gray-800 px-6 py-4 flex items-center justify-between z-10">
-          <div class="flex items-center gap-4">
+        <header class="sticky top-0 bg-white dark:bg-gray-800 p-safe-4 md:pl-6 md:pr-[max(1.5rem,var(--safe-right))] gap-2 flex items-center justify-between z-10">
+          <div class="flex items-center gap-2 md:gap-4">
             {#if onPrevious}
               <button
                 type="button"
@@ -262,7 +276,7 @@ const coreFields = {
                 onclick={onPrevious}
               >
                 <ArrowLeft size={20} />
-                <span>Prev</span>
+                <span class="max-md:sr-only">Prev</span>
               </button>
             {/if}
             {#if onNext}
@@ -272,31 +286,31 @@ const coreFields = {
                 onclick={onNext}
               >
                 <ArrowRight size={20} />
-                Next
+                <span class="max-md:sr-only">Next</span>
               </button>
             {/if}
           </div>
-          <div class="center"><Markup text={`${coreIdColumn}: ${occurrenceId}`} /></div>
+          <div class="center max-md:truncate max-md:text-sm"><Markup text={`${coreIdColumn}: ${occurrenceId}`} /></div>
           <Dialog.CloseTrigger class="btn btn-sm">
             <X size={20} />
-            Close
+            <span class="max-md:sr-only">Close</span>
           </Dialog.CloseTrigger>
         </header>
 
         <!-- Content -->
-        <div bind:this={drawerContent} class="px-6 pb-6">
+        <div bind:this={drawerContent} class="break-words px-4 md:pl-6 md:pr-[max(1.5rem,var(--safe-right))] pb-[max(1.5rem,var(--safe-bottom))]">
           {#if loading}
             <div class="flex justify-center items-center h-64">
-              <div class="text-gray-500">Loading...</div>
+              <div class="text-gray-500 dark:text-gray-400">Loading...</div>
             </div>
           {:else if error}
-            <div class="text-red-600">Error: {error}</div>
+            <div class="text-red-600 dark:text-red-400">Error: {error}</div>
           {:else if occurrence}
             <div class="mb-4">
               <h1 class="text-2xl font-bold mb-2">
                 <Taxon item={occurrence} />
               </h1>
-              <div class="flex text-gray-500 gap-4">
+              <div class="flex max-md:flex-wrap text-gray-500 dark:text-gray-400 gap-4 max-md:gap-y-1">
                 <Agent name={occurrence.recordedBy} id={occurrence.recordedByID} />
                 <span class="flex flex-row items-center gap-1 text-nowrap">
                   <Calendar size={16} />
@@ -314,7 +328,7 @@ const coreFields = {
             {#if occurrence.multimedia?.length || occurrence.audiovisual?.length}
               <section class="mb-8">
                 <h2 class="text-xl font-bold mb-4">Media</h2>
-                <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,0.5fr))] gap-4">
+                <div class="grid grid-cols-[repeat(auto-fit,minmax(min(200px,calc(50%-0.5rem)),0.5fr))] gap-4">
                   {#each occurrence.multimedia || [] as media}
                     {@const photoUrl = getPhotoUrl(media)}
                     {#if photoUrl}
@@ -353,7 +367,7 @@ const coreFields = {
               <h2 class="text-xl font-bold mb-4">What</h2>
               {#if occurrence.occurrenceRemarks}
                 <div class="mb-4">
-                  <dt class="text-sm text-gray-500">occurrenceRemarks</dt>
+                  <dt class="text-sm text-gray-500 dark:text-gray-400">occurrenceRemarks</dt>
                   <dd class="font-medium"><Markup text={occurrence.occurrenceRemarks} /></dd>
                 </div>
               {/if}
@@ -361,7 +375,7 @@ const coreFields = {
                 {#each coreFields.what as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div class="table-row ">
-                      <dt class="table-cell table-auto text-sm text-gray-500">{field}</dt>
+                      <dt class="table-cell table-auto text-sm text-gray-500 dark:text-gray-400">{field}</dt>
                       <dd class="table-cell w-full pb-2 ps-4 font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -382,11 +396,11 @@ const coreFields = {
                   />
                 </div>
               {/if}
-              <dl class="grid grid-cols-3 gap-4">
+              <dl class="grid grid-cols-2 md:grid-cols-3 gap-4">
                 {#each coreFields.where as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>
-                      <dt class="text-sm text-gray-500">{field}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{@render label(field)}</dt>
                       <dd class="font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -400,7 +414,7 @@ const coreFields = {
                 {#each coreFields.when as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>
-                      <dt class="text-sm text-gray-500">{field}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{@render label(field)}</dt>
                       <dd class="font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -414,7 +428,7 @@ const coreFields = {
                 {#each coreFields.who as field}
                   {#if occurrence[field as keyof Occurrence]}
                     <div>
-                      <dt class="text-sm text-gray-500">{field}</dt>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{@render label(field)}</dt>
                       <dd class="font-medium">{occurrence[field as keyof Occurrence]}</dd>
                     </div>
                   {/if}
@@ -444,8 +458,8 @@ const coreFields = {
                 {#each Object.entries(occurrence) as [key, value]}
                   {#if value && !['multimedia', 'audiovisual', 'identifications', 'comments'].includes(key)}
                     <div>
-                      <dt class="text-sm text-gray-500">{key}</dt>
-                      <dd class="font-medium text-sm break-words"><Markup text={value.toString()} /></dd>
+                      <dt class="text-sm text-gray-500 dark:text-gray-400">{@render label(key)}</dt>
+                      <dd class="font-medium text-sm"><Markup text={value.toString()} /></dd>
                     </div>
                   {/if}
                 {/each}

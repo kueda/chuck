@@ -188,7 +188,7 @@ async function handlePickUpdateFile() {
     {#if updateArchiveInfo.inat_query}
       <div class="p-3 border rounded text-sm">
         {#if updateObsCountLoading}
-          <div class="text-gray-600">Counting updated observations…</div>
+          <div class="text-gray-600 dark:text-gray-400">Counting updated observations…</div>
         {:else if updateObsCountError}
           <div class="text-red-600">Unable to count updated observations</div>
         {:else if updateObsCount !== null}
@@ -199,7 +199,7 @@ async function handlePickUpdateFile() {
             {:else}
               {@const estimatedAdditions = calculateEstimatedUpdateSize()}
               {#if estimatedAdditions !== null}
-                <div class="text-gray-600 text-sm mt-1">
+                <div class="text-gray-600 dark:text-gray-400 text-sm mt-1">
                   Estimated additions: up to {formatBytes(estimatedAdditions)}
                 </div>
               {/if}

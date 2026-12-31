@@ -249,6 +249,7 @@ pub async fn generate_inat_archive(
 
     // Hold a system sleep inhibitor for the duration of the download.
     // Non-fatal: if the OS rejects it (e.g. non-systemd Linux), we just log and continue.
+    #[cfg(desktop)]
     let _awake = keepawake::Builder::default()
         .reason("Downloading iNaturalist archive".to_string())
         .app_name("Chuck".to_string())
@@ -390,6 +391,7 @@ pub async fn update_inat_archive(
         let _ = app_clone.emit("inat-progress", event);
     };
 
+    #[cfg(desktop)]
     let _awake = keepawake::Builder::default()
         .reason("Updating iNaturalist archive".to_string())
         .app_name("Chuck".to_string())

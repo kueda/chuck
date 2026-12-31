@@ -71,14 +71,14 @@ const { data }: Props = $props();
   <dl class="flex flex-row flex-wrap gap-2 text-xs">
     {#if data.language}
       <div class="flex rounded overflow-hidden w-fit">
-        <dt class="px-2 py-1 bg-gray-400">Language</dt>
-        <dd class="px-2 py-1 bg-gray-300">{data.language}</dd>
+        <dt class="px-2 py-1 bg-gray-400 dark:bg-gray-600">Language</dt>
+        <dd class="px-2 py-1 bg-gray-300 dark:bg-gray-700">{data.language}</dd>
       </div>
     {/if}
     {#if data.pubDate}
       <div class="flex rounded overflow-hidden w-fit">
-        <dt class="px-2 py-1 bg-gray-400">Pub. Date</dt>
-        <dd class="px-2 py-1 bg-gray-300">{data.pubDate}</dd>
+        <dt class="px-2 py-1 bg-gray-400 dark:bg-gray-600">Pub. Date</dt>
+        <dd class="px-2 py-1 bg-gray-300 dark:bg-gray-700">{data.pubDate}</dd>
       </div>
     {/if}
   </dl>

@@ -51,6 +51,10 @@ onMount(() => {
     map.off('mousedown', handleMouseDown);
     map.off('mousemove', handleMouseMove);
     map.off('mouseup', handleMouseUp);
+    map.off('touchstart', handleMouseDown);
+    map.off('touchmove', handleMouseMove);
+    map.off('touchend', handleMouseUp);
+    map.off('touchcancel', handleTouchCancel);
   };
 });
 
@@ -65,6 +69,10 @@ $effect(() => {
       map?.on('mousedown', handleMouseDown);
       map?.on('mousemove', handleMouseMove);
       map?.on('mouseup', handleMouseUp);
+      map?.on('touchstart', handleMouseDown);
+      map?.on('touchmove', handleMouseMove);
+      map?.on('touchend', handleMouseUp);
+      map?.on('touchcancel', handleTouchCancel);
 
       handlersAttached = true;
 
@@ -358,13 +366,29 @@ function toggleDrawingMode() {
   }
 }
 
-function handleMouseDown(e: maplibregl.MapMouseEvent) {
+type PointerEvent = maplibregl.MapMouseEvent | maplibregl.MapTouchEvent;
+
+function findHandles(e: PointerEvent) {
+  if (!map) return [];
+  // Handles are smaller than fingertips
+  const margin = e.type.startsWith('touch') ? 12 : 0;
+  const { x, y } = e.point;
+  return map.queryRenderedFeatures(
+    [
+      [x - margin, y - margin],
+      [x + margin, y + margin],
+    ],
+    {
+      layers: ['bbox-handles', 'bbox-move-handle-bg', 'bbox-move-handle-icon'],
+    },
+  );
+}
+
+function handleMouseDown(e: PointerEvent) {
   if (!map) return;
 
   // Check if clicking on a handle (check circle, background, and icon layers)
-  const handleFeatures = map.queryRenderedFeatures(e.point, {
-    layers: ['bbox-handles', 'bbox-move-handle-bg', 'bbox-move-handle-icon'],
-  });
+  const handleFeatures = findHandles(e);
   if (handleFeatures.length > 0 && currentBounds) {
     e.preventDefault();
     e.originalEvent.preventDefault();
@@ -420,13 +444,11 @@ function handleMouseDown(e: maplibregl.MapMouseEvent) {
   clearBoundingBoxLayer();
 }
 
-function handleMouseMove(e: maplibregl.MapMouseEvent) {
+function handleMouseMove(e: PointerEvent) {
   if (!map) return;
 
   // Update cursor based on what's under the mouse (check all handle layers)
-  const handleFeatures = map.queryRenderedFeatures(e.point, {
-    layers: ['bbox-handles', 'bbox-move-handle-bg', 'bbox-move-handle-icon'],
-  });
+  const handleFeatures = findHandles(e);
 
   if (handleFeatures.length > 0) {
     // Over a handle
@@ -493,7 +515,7 @@ function handleMouseMove(e: maplibregl.MapMouseEvent) {
   updateBoundingBoxLayer(drawStartPoint, e.lngLat);
 }
 
-function handleMouseUp(e: maplibregl.MapMouseEvent) {
+function handleMouseUp(e: PointerEvent) {
   if (!map) return;
 
   // Handle resize end
@@ -578,6 +600,42 @@ function handleMouseUp(e: maplibregl.MapMouseEvent) {
   if (map) {
     map.getCanvas().classList.remove('drawing');
     // Re-enable map interactions
+    map.dragPan.enable();
+    map.scrollZoom.enable();
+    map.boxZoom.enable();
+    map.doubleClickZoom.enable();
+  }
+}
+
+// The system can take over a touch, e.g. for a gesture or a phone call
+function handleTouchCancel() {
+  if (!map) return;
+
+  const wasAdjusting = isResizing || isDragging;
+  if (!wasAdjusting && !isDrawing) return;
+
+  isDrawing = false;
+  drawStartPoint = null;
+  isResizing = false;
+  resizeCorner = null;
+  resizeFixedCorner = null;
+  isDragging = false;
+  dragStartPoint = null;
+  dragStartBounds = null;
+
+  // Put the box back where it was
+  if (currentBounds) {
+    const { nelat, nelng, swlat, swlng } = currentBounds;
+    updateBoundingBoxLayer(
+      { lng: swlng, lat: swlat } as maplibregl.LngLat,
+      { lng: nelng, lat: nelat } as maplibregl.LngLat,
+    );
+  } else {
+    clearBoundingBoxLayer();
+  }
+
+  // These stay disabled in drawing mode so people can try again
+  if (!isDrawingMode) {
     map.dragPan.enable();
     map.scrollZoom.enable();
     map.boxZoom.enable();

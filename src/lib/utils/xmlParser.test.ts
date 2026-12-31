@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseEML, parseMeta } from './xmlParser';
+import { parseEML, parseMeta, prettify } from './xmlParser';
 
 describe('parseEML', () => {
   it('extracts dataset title', () => {
@@ -174,5 +174,47 @@ describe('parseMeta', () => {
   it('returns null for invalid XML', () => {
     const result = parseMeta('not valid xml');
     expect(result).toBeNull();
+  });
+});
+
+describe('prettify', () => {
+  it('indents nested elements', () => {
+    expect(prettify('<a x="1"><b><c>text</c></b><d/></a>')).toBe(
+      [
+        '<a x="1">',
+        '  <b>',
+        '    <c>text</c>',
+        '  </b>',
+        '  <d/>',
+        '</a>',
+      ].join('\n'),
+    );
+  });
+
+  it('replaces existing indentation', () => {
+    expect(prettify('<a>\n\n      <b>text</b>\n <c/></a>')).toBe(
+      '<a>\n  <b>text</b>\n  <c/>\n</a>',
+    );
+  });
+
+  it('leaves text mixed with elements alone', () => {
+    const xml = '<para>See <i>Aus</i> <b>bus</b> here</para>';
+    expect(prettify(`<a>${xml}</a>`)).toBe(`<a>\n  ${xml}\n</a>`);
+  });
+
+  it('keeps the declaration, comments, and namespaces', () => {
+    const xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!-- note -->',
+      '<eml:eml xmlns:eml="eml://ecoinformatics.org/eml-2.1.1">',
+      '  <!-- inner -->',
+      '  <dataset/>',
+      '</eml:eml>',
+    ].join('\n');
+    expect(prettify(xml)).toBe(xml);
+  });
+
+  it('returns invalid XML unchanged', () => {
+    expect(prettify('<a><b></a>')).toBe('<a><b></a>');
   });
 });

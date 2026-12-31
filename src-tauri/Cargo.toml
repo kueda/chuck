@@ -26,12 +26,10 @@ duckdb = { version = "1.4.1", features = ["bundled", "json"] }
 tauri-plugin-log = "2"
 futures = "0.3.31"
 inaturalist = { git = "https://github.com/kueda/rust-inaturalist.git", branch = "sound-attributes" }
-keepawake = "0.6.0"
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
 csv = "1.3.1"
 log = { workspace = true }
 rayon = "1.10"
-reqwest = { version = "0.12.24", features = ["json", "stream"] }
 quick-xml = "0.37"
 roxmltree = "0.20"
 serde = { workspace = true }
@@ -50,6 +48,24 @@ geozero = { version = "0.13", features = ["with-mvt"] }
 pointy = "0.4"
 url = "2.5.7"
 pmtiles = { version = "0.19", default-features = false, features = ["mmap-async-tokio", "http-async", "write", "reqwest-rustls"] }
+
+# keepawake doesn't compile on mobile
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+keepawake = "0.6.0"
+# Uses the system's proxy settings and certificates
+reqwest = { version = "0.12.24", features = ["json", "stream"] }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+# The default TLS library is hard to build for Android
+reqwest = { version = "0.12.24", default-features = false, features = ["json", "stream", "rustls-tls"] }
+tauri-plugin-geolocation = "2.5"
+
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-root-certs = "1.0.12"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18.2"
 

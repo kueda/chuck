@@ -69,7 +69,8 @@ const lanes = $derived.by(() => {
   if (windowWidth >= 1536) return 6;
   if (windowWidth >= 1280) return 5;
   if (windowWidth >= 1024) return 4;
-  return 3;
+  if (windowWidth >= 640) return 3;
+  return 2;
 });
 
 // Track window width so we can responsively tell the virtualizer how many
@@ -129,12 +130,12 @@ onMount(() => {
       between views with different item sizes (e.g., table rows vs cards).
     -->
     {#key data._key}
-      <div class="w-full relative p-4" style="height: {data.totalSize}px;">
+      <div class="w-full relative p-4 max-md:px-0" style="height: {data.totalSize}px;">
         <div
-          class="absolute top-0 left-0 w-full px-4"
+          class="absolute top-0 left-0 w-full px-4 max-md:px-0"
           style="transform: translateY({data.offsetY}px);"
         >
-          <div class="grid gap-4 grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+          <div class="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
             <VirtualizedOccurrenceList
               virtualItems={data.virtualItems}
               {occurrenceCache}

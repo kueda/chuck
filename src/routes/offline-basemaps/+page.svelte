@@ -379,8 +379,8 @@ onMount(() => {
 });
 </script>
 
-<div class="p-6 mx-auto">
-  <header class="flex flex-row justify-between items-center mb-4">
+<div class="p-6 max-md:p-4 mx-auto">
+  <header class="flex flex-row max-md:flex-col justify-between items-center max-md:items-start mb-4">
     <h1 class="h3">Offline Basemaps</h1>
     <span class="text-gray-500">
       Maps courtesy of
@@ -389,8 +389,8 @@ onMount(() => {
     </span>
   </header>
 
-  <div class="flex flex-row gap-8">
-    <aside class="w-[300px]">
+  <div class="flex flex-row max-md:flex-col gap-8 max-md:gap-4">
+    <aside class="w-[300px] max-md:w-full">
       <!-- Downloaded basemaps list -->
       {#if basemaps.length == 0}
         <p class="p-2 text-center text-gray-500">

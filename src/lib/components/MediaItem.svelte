@@ -166,7 +166,7 @@ onMount(() => {
       />
     {/if}
   {:else}
-    <div class="w-1/2 h-1/2 text-gray-500 flex flex-col justify-center items-center text-center">
+    <div class="w-1/2 h-1/2 text-gray-500 dark:text-gray-400 flex flex-col justify-center items-center text-center">
       <ImageOff size={46} aria-label="No photo" />
       {#if multimediaItem?.identifier || audiovisualItem?.accessURI}
         <p>Cannot load media</p>

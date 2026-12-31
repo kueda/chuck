@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { expectLegible } from './helpers/legibility';
 
 /**
  * TODO: Manually revisit the 3 skipped tests at the end.
@@ -272,6 +273,16 @@ test.describe('iNat Download UI', () => {
     await expect(page.locator('input[placeholder="User"]')).toBeVisible();
     await expect(page.locator('input[name="observed-range"]')).toHaveCount(2);
     await expect(page.locator('input[name="created-range"]')).toHaveCount(2);
+  });
+
+  test.describe('in dark mode', () => {
+    test.use({ colorScheme: 'dark' });
+
+    test('is legible', async ({ page }) => {
+      await expectLegible(page);
+      await page.getByText('URL', { exact: true }).click();
+      await expectLegible(page);
+    });
   });
 
   test('fetches observation count when taxon selected', async ({ page }) => {

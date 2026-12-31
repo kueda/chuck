@@ -55,6 +55,19 @@ pub struct Database {
     extension_tables: Vec<(chuck_core::DwcaExtension, String)>,
 }
 
+/// DuckDB uses most of a device's memory by default, and phones kill apps that
+/// do that. Opening a data package with 300,000 occurrences and 600,000 photos
+/// works with this much, but not with half of it.
+const MOBILE_MEMORY_LIMIT: &str = "1GB";
+
+fn connect(db_path: &Path, access_mode: duckdb::AccessMode) -> Result<duckdb::Connection> {
+    let mut config = duckdb::Config::default().access_mode(access_mode)?;
+    if cfg!(mobile) {
+        config = config.max_memory(MOBILE_MEMORY_LIMIT)?;
+    }
+    Ok(duckdb::Connection::open_with_flags(db_path, config)?)
+}
+
 impl Database {
 
     /// Creates a new database from core files and extension files
@@ -68,7 +81,7 @@ impl Database {
             return Err(ChuckError::NoCoreFiles);
         }
 
-        let conn = duckdb::Connection::open(db_path)?;
+        let conn = connect(db_path, duckdb::AccessMode::Automatic)?;
 
         // Try to create table from first file
         let first_file = core_files[0]
@@ -164,7 +177,7 @@ impl Database {
         storage_dir: &Path,
         db_path: &Path,
     ) -> Result<Self> {
-        let conn = duckdb::Connection::open(db_path)?;
+        let conn = connect(db_path, duckdb::AccessMode::Automatic)?;
         let core_id_column = data_package::create_tables(&conn, package, storage_dir)?;
         Self::finish_occurrences_table(&conn, &core_id_column)?;
         let extension_tables = Self::data_package_extension_tables(&conn, &core_id_column)?;
@@ -175,9 +188,7 @@ impl Database {
 
     /// Opens an existing database made by `create_from_data_package` (read-only mode)
     pub fn open_data_package(db_path: &Path) -> Result<Self> {
-        let config = duckdb::Config::default()
-            .access_mode(duckdb::AccessMode::ReadOnly)?;
-        let conn = duckdb::Connection::open_with_flags(db_path, config)?;
+        let conn = connect(db_path, duckdb::AccessMode::ReadOnly)?;
         let core_id_column = data_package::core_id_column(&conn)?;
         let extension_tables = Self::data_package_extension_tables(&conn, &core_id_column)?;
         Ok(Self { conn, core_id_column, extension_tables })
@@ -435,9 +446,7 @@ impl Database {
     ) -> Result<Self> {
         // Open in read-only mode to allow multiple concurrent readers
         // This is important on Windows where file locks are more restrictive
-        let config = duckdb::Config::default()
-            .access_mode(duckdb::AccessMode::ReadOnly)?;
-        let conn = duckdb::Connection::open_with_flags(db_path, config)?;
+        let conn = connect(db_path, duckdb::AccessMode::ReadOnly)?;
 
         // Build extension_tables from provided extension info
         let extension_tables: Vec<(chuck_core::DwcaExtension, String)> = extensions
@@ -589,6 +598,8 @@ impl Database {
         format!("\"{identifier}\"")
     }
 
+    /// Builds the parts of a query for occurrences. Selecting from extension
+    /// tables requires a CTE called `page` with the occurrences to select.
     pub fn sql_parts(
         search_params: SearchParams,
         fields: Option<Vec<String>>,
@@ -620,7 +631,8 @@ impl Database {
         // Note: We aggregate rows into a list then convert to JSON. This
         // looks like it should be less effecient than loading extension rows
         // in subsequent queries, but benchmarking showed that it's
-        // actually *faster* with larger result sets
+        // actually *faster* with larger result sets, provided it only reads the
+        // rows that go with the current page of occurrences
         let quoted_core_id = Self::quote_identifier(core_id_column);
         let extension_subqueries: Vec<String> = extension_tables
             .iter()
@@ -628,7 +640,13 @@ impl Database {
                 let table_name = extension.table_name();
                 let quoted_ext_core_id = Self::quote_identifier(ext_core_id_col);
                 format!(
-                    "(SELECT COALESCE(to_json(list({table_name})), '[]') FROM {table_name} WHERE {table_name}.{quoted_ext_core_id} = occurrences.{quoted_core_id}) as {table_name}"
+                    "(SELECT COALESCE(to_json(list({table_name})), '[]')
+                    FROM (
+                        SELECT * FROM {table_name}
+                        WHERE {quoted_ext_core_id} IN (SELECT {quoted_core_id} FROM page)
+                    ) AS {table_name}
+                    WHERE {table_name}.{quoted_ext_core_id} = occurrences.{quoted_core_id}
+                    ) as {table_name}"
                 )
             })
             .collect();
@@ -807,6 +825,26 @@ impl Database {
         (select_fields, where_clause, where_interpolations, order_clause)
     }
 
+    /// Lists the columns needed to show some fields of a sorted page of
+    /// occurrences. Sorting is much slower with every column of a wide archive.
+    fn page_columns(&self, search_params: &SearchParams, fields: Option<&[String]>) -> String {
+        let is_known = |field: &&str| Occurrence::FIELD_NAMES.contains(field);
+        let mut columns: Vec<&str> =
+            fields.unwrap_or_default().iter().map(|f| f.as_str()).filter(is_known).collect();
+        // sql_parts selects everything in this case
+        if columns.is_empty() {
+            return "*".to_string();
+        }
+        // Extension rows get matched to this
+        if !self.extension_tables.is_empty() {
+            columns.push(&self.core_id_column);
+        }
+        columns.extend(search_params.sort_by.as_deref().filter(is_known));
+        columns.sort();
+        columns.dedup();
+        columns.into_iter().map(Self::quote_identifier).collect::<Vec<_>>().join(", ")
+    }
+
     /// Searches for occurrences, returning up to the specified limit starting at offset
     pub fn search(
         &self,
@@ -815,6 +853,7 @@ impl Database {
         search_params: SearchParams,
         fields: Option<Vec<String>>,
     ) -> Result<crate::commands::archive::SearchResult> {
+        let page_columns = self.page_columns(&search_params, fields.as_deref());
         let (
             select_fields,
             where_clause,
@@ -836,9 +875,14 @@ impl Database {
             count_param_refs.as_slice(), |row| row.get(0)
         )?;
 
-        // Build SELECT query
+        // Build SELECT query. This chooses the page before selecting fields so it
+        // doesn't have to load extension rows for every matching occurrence.
         let select_query = format!(
-            "SELECT {select_fields} FROM occurrences{where_clause}{order_clause} LIMIT ? OFFSET ?"
+            "WITH page AS MATERIALIZED (
+                SELECT {page_columns}
+                FROM occurrences{where_clause}{order_clause} LIMIT ? OFFSET ?
+            )
+            SELECT {select_fields} FROM page AS occurrences{order_clause}"
         );
         where_interpolations.push(Box::new(limit));
         where_interpolations.push(Box::new(offset));
@@ -2600,5 +2644,92 @@ mod tests {
             Some(false),
             "Result should have captive=false"
         );
+    }
+
+    /// Archives can have over 100 columns, so sorting all of them to show a few
+    /// is slow
+    #[test]
+    fn test_search_only_reads_columns_it_needs() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let conn = duckdb::Connection::open(temp_dir.path().join("test.db")).unwrap();
+        let unused: String =
+            (0..60).map(|i| format!(", md5((i * {i})::VARCHAR) AS unused{i}")).collect();
+        conn.execute_batch(&format!(
+            "CREATE TABLE occurrences AS
+                SELECT 'obs' || lpad(i::VARCHAR, 5, '0') AS occurrenceID,
+                    'Aus bus' AS scientificName, 100000 - i AS individualCount{unused}
+                FROM range(50000) r(i);
+            CREATE TABLE multimedia AS SELECT 'obs30000' AS occurrenceID, 'a.jpg' AS identifier;
+            CHECKPOINT;
+            SET threads = 2;
+            SET temp_directory = '';
+            SET memory_limit = '40MB';",
+        ))
+        .unwrap();
+        let db = Database {
+            conn,
+            core_id_column: "occurrenceID".to_string(),
+            extension_tables: vec![(
+                chuck_core::DwcaExtension::SimpleMultimedia,
+                "occurrenceID".to_string(),
+            )],
+        };
+
+        // Sorts by a column that isn't one of the fields
+        let params = SearchParams {
+            sort_by: Some("individualCount".to_string()),
+            sort_direction: Some("DESC".to_string()),
+            ..Default::default()
+        };
+        let fields = Some(vec!["scientificName".to_string()]);
+        let result = db.search(2, 30000, params, fields).unwrap();
+
+        assert_eq!(result.total, 50000);
+        assert_eq!(result.results[0]["multimedia"][0]["identifier"], "a.jpg");
+        assert_eq!(result.results[1]["multimedia"], serde_json::json!([]));
+        assert_eq!(result.results[0]["scientificName"], "Aus bus");
+        assert_eq!(result.results[0].len(), 2);
+    }
+
+    /// Building media for every occurrence instead of just the ones on the page
+    /// takes too much memory to open big archives on phones
+    #[test]
+    fn test_search_only_loads_extensions_for_page() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let conn = duckdb::Connection::open(temp_dir.path().join("test.db")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE occurrences AS
+                SELECT 'obs' || i AS occurrenceID, 'Aus bus' AS scientificName
+                FROM range(100000) r(i);
+            CREATE TABLE multimedia AS
+                SELECT 'obs' || (i // 2) AS occurrenceID, i || repeat('x', 200) AS identifier
+                FROM range(200000) r(i);
+            CHECKPOINT;
+            SET threads = 2;
+            SET memory_limit = '50MB';",
+        )
+        .unwrap();
+        let db = Database {
+            conn,
+            core_id_column: "occurrenceID".to_string(),
+            extension_tables: vec![(
+                chuck_core::DwcaExtension::SimpleMultimedia,
+                "occurrenceID".to_string(),
+            )],
+        };
+
+        let params = SearchParams {
+            sort_by: Some("occurrenceID".to_string()),
+            sort_direction: Some("DESC".to_string()),
+            ..Default::default()
+        };
+        let result = db.search(3, 1, params, None).unwrap();
+
+        assert_eq!(result.total, 100000);
+        let ids: Vec<_> = result.results.iter().map(|r| r["occurrenceID"].clone()).collect();
+        assert_eq!(ids, ["obs99998", "obs99997", "obs99996"]);
+        for row in &result.results {
+            assert_eq!(row["multimedia"].as_array().unwrap().len(), 2);
+        }
     }
 }

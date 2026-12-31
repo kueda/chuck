@@ -127,6 +127,85 @@ test.describe('Bounding Box Filtering', () => {
     expect(numFilteredRows).toBeLessThanOrEqual(numInitialRows);
   });
 
+  test('should ignore interrupted touches on its handles', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name === 'integration-windows',
+      'Map rendering in playwright on Windows not quite working',
+    );
+    await openArchive(page);
+    await page
+      .getByLabel('Occurrences')
+      .locator('input[type="radio"][value="map"]')
+      .click({ force: true });
+    const bboxButton = page.locator('button[title*="bounding box"]').first();
+    await expect(bboxButton).toBeVisible();
+    const canvas = page.locator('.maplibregl-canvas');
+    await page.waitForTimeout(2000);
+    await bboxButton.click();
+    await expect(canvas).toHaveClass(/drawing/);
+
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('No map');
+    const at = (x: number, y: number): [number, number] => [
+      box.x + box.width * x,
+      box.y + box.height * y,
+    ];
+    await page.mouse.move(...at(0.3, 0.3));
+    await page.mouse.down();
+    await page.mouse.move(...at(0.6, 0.6));
+    await page.mouse.up();
+    await expect(canvas).not.toHaveClass(/drawing/);
+    await page.locator('text=Geography').click();
+    const fields = async () =>
+      Promise.all(
+        ['nelat', 'nelng', 'swlat', 'swlng'].map((name) =>
+          page
+            .locator(`.label-text:has-text("${name}")`)
+            .locator('..')
+            .locator('..')
+            .locator('input[role="combobox"]')
+            .inputValue(),
+        ),
+      );
+    await expect.poll(fields).not.toContain('');
+    const before = await fields();
+    await page.waitForTimeout(1000);
+
+    const touch = (type: string, [clientX, clientY]: [number, number]) =>
+      canvas.evaluate(
+        (target, { type, clientX, clientY }) => {
+          const point = { identifier: 1, target, clientX, clientY };
+          const down = type === 'touchstart' || type === 'touchmove';
+          const event = new Event(type, { bubbles: true, cancelable: true });
+          Object.assign(event, {
+            touches: down ? [point] : [],
+            targetTouches: down ? [point] : [],
+            changedTouches: [point],
+          });
+          target.dispatchEvent(event);
+        },
+        { type, clientX, clientY },
+      );
+
+    // Start resizing, but have the system take over the touch
+    await touch('touchstart', at(0.6, 0.3));
+    await touch('touchmove', at(0.7, 0.2));
+    await touch('touchcancel', at(0.7, 0.2));
+    // This shouldn't have anything to do with the box
+    await touch('touchstart', at(0.85, 0.7));
+    await touch('touchend', at(0.85, 0.7));
+    await page.waitForTimeout(500);
+    expect(await fields()).toEqual(before);
+
+    // An uninterrupted touch should still resize it
+    await touch('touchstart', at(0.6, 0.3));
+    await touch('touchmove', at(0.7, 0.2));
+    await touch('touchend', at(0.7, 0.2));
+    await expect.poll(fields).not.toEqual(before);
+  });
+
   test('should allow bbox fields to accept input', async ({ page }) => {
     // Open archive
     await openArchive(page);

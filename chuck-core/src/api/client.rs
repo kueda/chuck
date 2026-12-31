@@ -199,7 +199,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::RwLock;
 
@@ -219,7 +219,9 @@ mod tests {
                     // First connection: drop immediately (connection reset)
                     drop(stream);
                 } else {
-                    // Second connection: return valid empty response
+                    // Second connection: return valid empty response. Windows can
+                    // discard it if the request hasn't been read.
+                    let _ = stream.read(&mut [0; 4096]).await;
                     let body = r#"{"total_results":0,"results":[]}"#;
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\

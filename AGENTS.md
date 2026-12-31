@@ -56,6 +56,17 @@ chuck-cli/                  # CLI tool
 6. iNat download: fetch from iNat API → build DwC-A (CSVs + meta.xml)
    or DwC-DP (CSVs + datapackage.json) → ZIP
 
+## Mobile
+Android and iOS builds only view archives, offline: no iNaturalist downloads,
+exports, menu bar, or extra windows. `isMobile()` (src/lib/utils/platform.ts)
+is for those differences. Layout depends on screen width instead (Tailwind's
+`max-md:`), so narrow desktop windows get it too. Use `closeOnBack()` for
+anything that covers the screen. Native sources are in src-tauri/gen/.
+
+The iOS project runs `cargo tauri` when it builds, so install a tauri-cli with
+the same minor version as the tauri crate. Tauri stays on 2.12 because 2.13
+needs gtk 0.19, which commands/archive.rs isn't ready for.
+
 ## Key Types
 - **Rust:** `Occurrence`, `Multimedia`, `Identification`, `Comment`
   (chuck-core/src/darwin_core/), `Archive` (src-tauri/src/dwca/archive.rs),

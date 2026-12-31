@@ -326,8 +326,8 @@ $effect(() => {
         value={filterMode}
         onValueChange={(e) => { filterMode = (e.value || 'fields') as 'fields' | 'url'; }}
       >
-        <SegmentedControl.Control class="border-0 bg-gray-200 p-0">
-          <SegmentedControl.Indicator class="bg-gray-600" />
+        <SegmentedControl.Control class="border-0 bg-gray-200 dark:bg-gray-700 p-0">
+          <SegmentedControl.Indicator class="bg-gray-600 dark:bg-gray-300" />
           <SegmentedControl.Item value="fields">
             <SegmentedControl.ItemText class="text-xs">Fields</SegmentedControl.ItemText>
             <SegmentedControl.ItemHiddenInput />
@@ -441,7 +441,7 @@ $effect(() => {
         {#if urlParseError}
           <p class="text-red-600 text-sm">Could not parse URL</p>
         {:else if effectiveParams}
-          <div class="text-sm text-gray-600">
+          <div class="text-sm text-gray-600 dark:text-gray-400">
             <span class="font-medium">Effective params:</span>
             <code class="ml-1 break-all">{effectiveParams}</code>
           </div>
@@ -531,7 +531,7 @@ $effect(() => {
 
 <div class="mb-6 p-4 border rounded">
   {#if countLoading}
-    <div class="text-gray-600">Loading...</div>
+    <div class="text-gray-600 dark:text-gray-400">Loading...</div>
   {:else if countError}
     <div class="text-red-600">Unable to load observation count</div>
   {:else if observationCount !== null}
@@ -541,7 +541,7 @@ $effect(() => {
     {:else}
       {@const estimatedSize = calculateEstimatedSize()}
       {#if estimatedSize !== null}
-        <div class="text-gray-600 text-sm mt-1">
+        <div class="text-gray-600 dark:text-gray-400 text-sm mt-1">
           Estimated archive size: {formatBytes(estimatedSize)}
         </div>
       {/if}
@@ -611,5 +611,11 @@ $effect(() => {
     margin-right: 0.5rem;
     position: absolute;
     left: -2em;
+  }
+  @media (prefers-color-scheme: dark) {
+    ol.step-list > li > h2::before {
+      color: black;
+      background-color: white;
+    }
   }
 </style>

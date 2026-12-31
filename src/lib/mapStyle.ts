@@ -8,10 +8,8 @@ const PROTOMAPS_ATTRIBUTION =
   '<a target="_blank" href="https://protomaps.com">Protomaps</a> ' +
   `| ${OSM_ATTRIBUTION}`;
 
-const GLYPHS_URL =
-  'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf';
-const SPRITE_URL =
-  'https://protomaps.github.io/basemaps-assets/sprites/v4/light';
+// These are bundled so that basemaps work offline
+const ASSETS_PATH = '/basemap-assets';
 
 /**
  * Build a MapLibre style using the offline Protomaps vector basemap
@@ -26,6 +24,7 @@ export function buildMapStyle(hasBasemap: boolean): StyleSpecification {
 
 function buildVectorStyle(): StyleSpecification {
   const basemapUrl = getBasemapUrlBase();
+  const assetsUrl = `${window.location.origin}${ASSETS_PATH}`;
   const vectorLayers = (
     layers('basemap', namedFlavor('light'), {
       lang: 'en',
@@ -33,8 +32,8 @@ function buildVectorStyle(): StyleSpecification {
   ).filter((l) => l.type !== 'background');
   return {
     version: 8,
-    glyphs: GLYPHS_URL,
-    sprite: SPRITE_URL,
+    glyphs: `${assetsUrl}/fonts/{fontstack}/{range}.pbf`,
+    sprite: `${assetsUrl}/sprites/light`,
     sources: {
       osm: {
         type: 'raster',

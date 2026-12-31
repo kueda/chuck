@@ -17,6 +17,7 @@ use crate::darwin_core::{
 };
 use crate::downloader::{Downloader, DownloadProgress, DownloadStage};
 use crate::merge::merge_extension_csv_streams;
+use crate::replace_file::replace_file;
 use crate::{ArchiveFormat, DwcaExtension};
 
 /// Infer which DwC-A extensions are present in a ZIP archive by checking for
@@ -384,8 +385,7 @@ fn merge_archive_into(
     zip_out.start_file("chuck.json", options)?;
     zip_out.write_all(serde_json::to_string(&chuck_metadata)?.as_bytes())?;
 
-    let tmp_output = zip_out.finish()?;
-    tmp_output.persist(output_path_obj).map_err(|e| e.error)?;
+    replace_file(zip_out.finish()?, output_path_obj)?;
 
     Ok(())
 }

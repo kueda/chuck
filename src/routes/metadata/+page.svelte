@@ -13,6 +13,7 @@ import {
 import type { ArchiveInfo } from '$lib/types/archive';
 import type { DataPackageData } from '$lib/utils/dataPackage';
 import { parseDataPackage } from '$lib/utils/dataPackage';
+import { isMobile } from '$lib/utils/platform';
 import type { EMLData, MetaData } from '$lib/utils/xmlParser';
 import { parseEML, parseMeta, prettify } from '$lib/utils/xmlParser';
 
@@ -129,7 +130,7 @@ async function loadMetadata() {
 
 // Set window title and initialize filtered total when archive loads
 $effect(() => {
-  if (archive) {
+  if (archive && !isMobile()) {
     getCurrentWindow().setTitle(`${archive.name} – metadata`);
   }
 });
@@ -162,9 +163,9 @@ function formatSource(file: ProcessedFile) {
 }
 </script>
 
-<div class="w-full h-screen flex flex-col p-6">
+<div class="w-full h-dvh flex flex-col p-6 max-md:h-full max-md:p-4">
   <div class="flex flex-row items-center mb-6 justify-between">
-    <h1 class="text-2xl font-bold">Archive Metadata</h1>
+    <h1 class="text-2xl max-md:text-lg font-bold">Archive Metadata</h1>
     <Switch checked={viewingSource} onCheckedChange={() => viewingSource = !viewingSource}>
       <Switch.Control>
         <Switch.Thumb />
@@ -192,7 +193,7 @@ function formatSource(file: ProcessedFile) {
       onValueChange={(details) => (activeTab = details.value)}
       class="flex h-full flex-col overflow-hidden"
     >
-      <Tabs.List class="border-b border-surface-200-800 mb-4">
+      <Tabs.List class="border-b border-surface-200-800 mb-4 max-md:overflow-x-auto">
         {#each processedFiles as file}
           <Tabs.Trigger value={file.filename} class="btn hover:preset-tonal">
             {displayType(file.type)} ({file.filename})

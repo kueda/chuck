@@ -1,3 +1,5 @@
+import { isMobile } from './platform';
+
 const STORAGE_KEY = 'chuck:viewPreferences';
 
 const DEFAULT_COLUMNS = [
@@ -50,7 +52,7 @@ function savePreferences(prefs: ViewPreferences): void {
 
 export function getViewType(): 'table' | 'cards' | 'map' {
   const prefs = loadPreferences();
-  return prefs.globalView || 'table';
+  return prefs.globalView || (isMobile() ? 'cards' : 'table');
 }
 
 export function saveViewType(view: 'table' | 'cards' | 'map'): void {
